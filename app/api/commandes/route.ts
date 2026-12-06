@@ -7,6 +7,7 @@ import { transmitAuchan } from "@/lib/auchan-cart";
 import { beginTransfer, endTransfer, pendingTransfer, recordTransfer, transferIsActive } from "@/lib/order-transfer-state";
 import { makeShoppingPlan, selectPackage } from "@/lib/shopping-plan";
 import { offerCheckLifetime, readOfferChecks, recordOfferChecks, verifyShoppingOffers } from "@/lib/order-catalogue";
+import { withOfferPresentation } from "@/lib/pack-contents";
 
 export const runtime = "nodejs";
 const headers = { "Cache-Control": "no-store" };
@@ -39,15 +40,12 @@ export function GET() {
     const basket = basketSchema.parse(JSON.parse(String(row.content)));
     if (basket.meals.length || basket.products.length) {
       const revision = Number(row.revision);
-      const verified = basket.shoppingPlan ? readOfferChecks(week) : new Map();
-      const plan = basket.shoppingPlan?.map(line => {
-        const checked = verified.get(line.key)?.product;
-        return checked?.id === line.product?.id && checked?.image
-          ? { ...line, product: { ...line.product!, image: checked.image } } : line;
-      });
+      const verified = basket.shoppingPlan ? readOfferChecks(week) : null;
+      const plan = basket.shoppingPlan?.map(line => line.product
+        ? { ...line, product: withOfferPresentation(line.product, verified?.get(line.key)?.product) } : line);
       const order: Order = { id: "semaine-" + week, week, meals: basket.meals, products: basket.products,
         ingredientProducts: eligible(basket), shoppingPlan: plan, revision,
-        offerChecks: Object.fromEntries([...verified].filter(([, check]) => check.revision === revision).map(([key, check]) => [key, check.status])),
+        offerChecks: Object.fromEntries([...(verified ?? [])].filter(([, check]) => check.revision === revision).map(([key, check]) => [key, check.status])),
         validated: basket.validated, auchanSentAt: basket.auchanSentAt, transferPending: Boolean(pendingTransfer(week)) };
       (week >= today ? active : past).push(order);
     }
@@ -116,7 +114,9 @@ export async function POST(request: Request) {
       if (basket.purchases.length >= 30) return error("Cette semaine contient déjà 30 achats confirmés.");
       if (channel === "auchan" && !basket.auchanSentAt && !pendingTransfer(week)) return error("Transfère d’abord la liste vers Auchan.");
       if (!basket.shoppingPlan && !basket.auchanSentAt) return error("Prépare d’abord la liste de courses.");
-      const list = basket.shoppingPlan ? activeLines(basket.shoppingPlan) : null;
+      const verified = basket.shoppingPlan ? readOfferChecks(week) : null;
+      const list = basket.shoppingPlan ? activeLines(basket.shoppingPlan).map(line => line.product
+        ? { ...line, product: withOfferPresentation(line.product, verified?.get(line.key)?.product) } : line) : null;
       const purchase = { id: randomUUID(), date: new Date().toISOString(), channel, totalCents,
         meals: basket.meals.map(meal => ({ ...meal, done: false })),
         products: list ? list.flatMap(line => !line.need && line.product ? [line.product] : []) : basket.products,

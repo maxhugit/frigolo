@@ -7,6 +7,7 @@ import type { AuchanVerification, CatalogueResult, ProductListing } from "@/lib/
 import { euro, quantity, weekLabel, type Order, type OrderOfferCheck, type OrderOfferStatus, type Product, type ShoppingLine, type Versioned } from "@/lib/domain";
 
 import { makeShoppingPlan, packageCount, packageSize, remaining } from "@/lib/shopping-plan";
+import { packContentsLabel, packFormat, withOfferPresentation } from "@/lib/pack-contents";
 
 type Action = "purchase" | "prepare" | "suggest" | "send" | "edit" | "verify";
 type Props = {
@@ -124,8 +125,9 @@ function LinePicker({ line, status, sessionVersion, choose, onVerification, onLo
     </div>}
     {line.product && <div className="order-picker-product">
       <ProductThumbnail key={line.product.image} product={line.product} />
-      <div><strong>{line.product.name}</strong><p className="muted small">{line.product.format}</p>
+      <div><strong>{line.product.name}</strong><p className="muted small">{packFormat(line.product)}</p>
         {selectedSize && line.need && validUnits && <p className="muted small">Quantité couverte · {ingredientAmount(selectedSize * selectedUnits, line.need.unit)}</p>}
+        {line.product.packContents && validUnits && selectedUnits > 1 && <p className="muted small">{packContentsLabel(line.product.packContents, selectedUnits)} au total</p>}
         {currentLabel && <p className="order-offer-issue small">{currentLabel}</p>}
       </div>
       <OrderProductPrice product={line.product} />
@@ -153,7 +155,7 @@ function LinePicker({ line, status, sessionVersion, choose, onVerification, onLo
       return <button key={product.id} className="button order-product-choice" disabled={!validStock || !Number.isInteger(packs) || packs < 1 || packs > 99}
         onClick={() => choose({ product: { ...product, units: packs }, stock: line.need ? stockAmount : undefined, skipped: false })}>
         <ProductThumbnail key={product.image} product={product} />
-        <span>{packs} × {product.name} · {product.format}{product.auchanShipping ? " · Expédition séparée" : ""}</span>
+        <span>{packs} × {product.name} · {packFormat(product)}{product.auchanShipping ? " · Expédition séparée" : ""}</span>
         <OrderProductPrice product={product} />
       </button>;
     })}
@@ -257,10 +259,7 @@ export function Commandes({ week, sessionVersion, basketChanges, onBasket, onCoo
       const previous = old.get(line.key);
       if (previous?.product?.id !== line.product?.id ||
           previous?.product?.auchanOffer?.offerId !== line.product?.auchanOffer?.offerId) delete offerChecks[line.key];
-      if (previous?.product?.image && line.product?.id === previous.product.id && !line.product.image) {
-        return { ...line, product: { ...line.product, image: previous.product.image } };
-      }
-      return line;
+      return line.product ? { ...line, product: withOfferPresentation(line.product, previous?.product) } : line;
     });
     const next = { ...order, revision: value.revision, shoppingPlan, offerChecks,
       validated: value.basket.validated, auchanSentAt: value.basket.auchanSentAt, transferPending: false };
@@ -321,10 +320,8 @@ export function Commandes({ week, sessionVersion, basketChanges, onBasket, onCoo
       }
       setOrders(items => items.map(item => item.id === order.id && item.revision === order.revision ? {
         ...item, offerChecks: { ...offerChecks },
-        shoppingPlan: item.shoppingPlan?.map(line => {
-          const image = products.get(line.key)?.image;
-          return line.product && image ? { ...line, product: { ...line.product, image } } : line;
-        }),
+        shoppingPlan: item.shoppingPlan?.map(line => line.product
+          ? { ...line, product: withOfferPresentation(line.product, products.get(line.key)) } : line),
       } : item));
     }
     if (lines.some(line => offerChecks[line.key] !== "available")) {
@@ -461,14 +458,14 @@ export function Commandes({ week, sessionVersion, basketChanges, onBasket, onCoo
                     <ProductThumbnail key={line.product?.image} product={line.product} />
                     <span className="order-line-title">
                       <strong>{line.product?.name ?? line.label}</strong>
-                      {line.product && <span className="muted small">{line.product.units} × {line.product.format}</span>}
+                      {line.product && <span className="muted small">{line.product.units} × {packFormat(line.product)}</span>}
                       {line.need && <span className="muted small">{line.label} · {ingredientAmount(remaining(line), line.need.unit)} à acheter</span>}
                       {issue && <span className="order-offer-issue small">{issue}</span>}
                     </span>
                     {line.product?.cents != null && !line.skipped && <strong className="order-line-price">{euro(line.product.cents * line.product.units)}</strong>}
                     {!line.skipped && <ChevronRight className="order-line-chevron" size={16} aria-hidden="true" />}
                   </button>
-                  <button type="button" className="text-button order-line-remove" disabled={pending}
+                  <button type="button" className="button order-line-remove" disabled={pending}
                     aria-label={`${line.skipped ? "Rétablir" : "Retirer"} ${line.label}`}
                     onClick={() => void edit(line, { skipped: !line.skipped, ...(line.skipped && line.need && remaining(line) === 0 ? { stock: 0 } : {}) })}>
                     {line.skipped ? "Rétablir" : "Retirer"}
@@ -497,7 +494,7 @@ export function Commandes({ week, sessionVersion, basketChanges, onBasket, onCoo
               {issues > 0 && <button className="button order-issues" aria-pressed={showIssues} onClick={() => {
                 setIssuesOnly(!showIssues); scroll.current?.scrollTo(0, 0);
               }}>{showIssues ? "Afficher toute la liste" : count(issues, "équivalent à résoudre", "équivalents à résoudre")}</button>}
-              <button className="text-button" disabled={pending || !groceries.length} onClick={() => void run(async order => { await verify(order); })}><Search size={16} /> Vérifier chez Auchan</button>
+              <button type="button" className="button" disabled={pending || !groceries.length} onClick={() => void run(async order => { await verify(order); })}><Search size={16} /> Vérifier chez Auchan</button>
               <button className="button" disabled={pending || !groceries.length} onClick={() => setShopping(true)}><ListChecks size={16} /> Mode courses</button>
               <button className="button primary" disabled={pending || !groceries.length || missing > 0} onClick={() => send()}><Send size={16} /> Transférer à Auchan</button>
             </>}
@@ -559,7 +556,7 @@ function lineOfferIssue(line: ShoppingLine, status?: OrderOfferStatus) {
 }
 
 function lineAmount(line: Pick<ShoppingLine, "need" | "product" | "stock">) {
-  if (line.product) return `× ${line.product.units} · ${line.product.format}`;
+  if (line.product) return `× ${line.product.units} · ${packFormat(line.product)}`;
   if (line.need) return ingredientAmount(Math.max(0, line.need.quantity - (line.stock ?? 0)), line.need.unit);
   return "";
 }

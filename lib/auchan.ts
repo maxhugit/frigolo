@@ -4,6 +4,7 @@ import { load } from "cheerio";
 import { compareProducts, productSortValue, type AuchanVerification, type ProductListing, type ProductSort } from "./catalogue";
 import { startAuchanLogin } from "./auchan-session";
 import { auchanProductPath, type Product } from "./domain";
+import { readPackContents } from "./pack-contents";
 
 const origin = "https://www.auchan.fr";
 export const maxAuchanPage = 1000;
@@ -70,7 +71,10 @@ export function parseAuchanPage(html: string, sellerId: string) {
     const currency = price.find('meta[itemprop="priceCurrency"]').attr("content");
     const cents = displayedPrice ? Number(displayedPrice[1]) * 100 + Number(displayedPrice[2])
       : currency === "EUR" && amount && /^\d+(?:\.\d{1,2})?$/.test(amount) ? Math.round(Number(amount) * 100) : null;
-    const format = article.find(".product-attribute").first().text().replace(/\s+/g, " ").trim();
+    const attributes = article.find(".product-attribute")
+      .toArray().map(element => $(element).text().replace(/\s+/g, " ").trim()).filter(Boolean);
+    const format = attributes[0] ?? "";
+    const packContents = readPackContents(...attributes, name);
     const unitPrice = article.find(".product-thumbnail__price").text().match(/\d+[,.]\d{2}\s*€\s*\/\s*(?:kg|l)\b/i)?.[0];
     const picture = article.find(".product-thumbnail__picture").first();
     const imageElement = picture.find("img").first();
@@ -91,6 +95,7 @@ export function parseAuchanPage(html: string, sellerId: string) {
       cents: cents != null && cents <= 100_000 ? cents : null,
       unitPrice: unitPrice?.replace(/\s+/g, " ") ?? unitPriceFromFormat(cents, format),
       image,
+      packContents,
       auchanOffer,
       ...(online ? { auchanShipping: { seller: seller.slice(0, 100) || undefined, delivery: delivery.slice(0, 100) || undefined } } : {}),
     });
@@ -126,7 +131,12 @@ export async function offerOnProductPage(product: Product, cookie: string, signa
   });
   const image = [product.image, $('meta[property="og:image"]').attr("content"),
     $('meta[itemprop="image"]').attr("content")].map(productImage).find(Boolean);
-  return { available, image };
+  const activeOffer = $('.offer-selector[data-current-offer-id]').filter((_, element) => $(element).attr("data-current-offer-id") === offer.offerId);
+  const attributes = activeOffer.find(".offer-selector__attributes .product-attribute")
+    .toArray().map(element => $(element).text());
+  const packContents = activeOffer.length
+    ? readPackContents(...attributes, $('meta[property="og:title"]').attr("content")) ?? product.packContents : product.packContents;
+  return { available, image, packContents };
 }
 
 async function cookieFrom(path: string | undefined) {

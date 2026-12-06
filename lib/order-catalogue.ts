@@ -42,7 +42,8 @@ export async function verifyShoppingOffers(lines: ShoppingLine[], saved: Map<str
       const now = AbortSignal.any([signal, AbortSignal.timeout(21000)]);
       if (known.auchanOffer?.path) {
         const page = await offerOnProductPage(known, cookie, now);
-        if (page) return [line.key, { status: page.available ? "available" : "unavailable", product: { ...known, image: page.image } }];
+        if (page) return [line.key, { status: page.available ? "available" : "unavailable",
+          product: { ...known, image: page.image ?? known.image, packContents: page.packContents ?? known.packContents } }];
       }
       const queries = [...new Set([product.name, line.label, product.name.split(/\s+/).slice(0, 4).join(" ")])]
         .filter(query => query.length >= 2);

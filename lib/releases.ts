@@ -1,5 +1,13 @@
 export const releases = [
   {
+    version: "0.3.4",
+    date: "6 décembre 2026",
+    changes: [
+      "Nombre de tranches, filets ou pièces affiché dans les commandes quand Auchan le précise.",
+      "Boutons Retirer et Vérifier chez Auchan plus visibles.",
+    ],
+  },
+  {
     version: "0.3.3",
     date: "6 décembre 2026",
     changes: ["Prix au kilo ou au litre sous le prix du produit choisi et de ses équivalents dans la commande."],

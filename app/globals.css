@@ -211,7 +211,8 @@ dialog::backdrop{background:#192944a0}
 .order-line-chevron{color:var(--muted)}
 .order-thumbnail{width:52px;height:52px;display:grid;place-items:center;flex:none;border:1px solid var(--border);border-radius:8px;background:var(--paper);overflow:hidden;color:var(--muted)}
 .order-thumbnail img{width:100%;height:100%;object-fit:contain}
-.order-line-remove{flex:none;padding-inline:5px;font-size:.85rem}
+.order-line-remove{flex:none;padding-inline:8px;font-size:.85rem}
+.order-line-remove:hover:not(:disabled){background:var(--soft)}
 .order-issues,.order-offer-issue{color:#7b5103}
 .order-issues{background:#fff3d8;border-color:#edd398;font-size:.86rem}
 .order-picker-summary{padding:9px 10px;background:var(--soft);border-radius:8px}
