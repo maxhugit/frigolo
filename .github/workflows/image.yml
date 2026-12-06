@@ -45,7 +45,7 @@ jobs:
             printf "%s\n" "$features" | grep -q "^unified_exec "
             printf "%s\n" "$features" | grep -q "^image_generation "
           '
-          cid=$(docker run -d frigolo:ci)
+          cid=$(docker run -d --network none frigolo:ci)
           cleanup() {
             if [ "$?" -ne 0 ]; then docker logs "$cid"; fi
             docker stop "$cid" >/dev/null
@@ -56,11 +56,18 @@ jobs:
           const assert = require("node:assert/strict");
           const { setTimeout: sleep } = require("node:timers/promises");
           const base = "http://127.0.0.1:3000";
+          const paris = new Intl.DateTimeFormat("en", {
+            timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit",
+          });
+          const { year, month, day } = Object.fromEntries(paris.formatToParts(new Date()).map(({ type, value }) => [type, value]));
+          const monday = new Date(`${year}-${month}-${day}T00:00:00Z`);
+          monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
+          const week = monday.toISOString().slice(0, 10);
           async function check() {
             let ready = false;
             for (let attempt = 0; attempt < 20; attempt++) {
               try {
-                const response = await fetch(base + "/api/semaines?week=2026-12-07", {signal: AbortSignal.timeout(1500)});
+                const response = await fetch(`${base}/api/semaines?week=${week}`, { signal: AbortSignal.timeout(1500) });
                 if (response.ok && (await response.json()).revision === 0) { ready = true; break; }
               } catch {}
               await sleep(500);
@@ -69,21 +76,25 @@ jobs:
             const manifest = await fetch(base + "/manifest.webmanifest");
             assert.equal(manifest.status, 200);
             assert.equal((await manifest.json()).display, "standalone");
-            const weekly = await fetch(base + "/api/suggestions?week=2026-12-07");
+            const weekly = await fetch(`${base}/api/suggestions?week=${week}`);
             assert.equal(weekly.status, 200);
             assert.deepEqual((await weekly.json()).recipes, []);
             assert.equal((await fetch(base + "/api/recipe-images/inconnue")).status, 404);
             const shopping = await fetch(base + "/api/courses");
             assert.equal(shopping.status, 200);
             assert.deepEqual((await shopping.json()).orders, []);
+            const cooking = await fetch(base + "/api/a-cuisiner");
+            assert.equal(cooking.status, 200);
+            assert.deepEqual((await cooking.json()).meals, []);
             const catalogue = await fetch(base + "/api/catalogue?q=lait");
             assert.deepEqual(await catalogue.json(), {source: "demo", products: []});
             const suggestions = await fetch(base + "/api/suggestions", {
               method: "POST", headers: {"Content-Type": "application/json"},
-              body: JSON.stringify({moment:"Midi",maxCalories:null,maxMinutes:30,vegetarian:false,exclusions:""}),
+              body: JSON.stringify({ week, moment: "Midi", maxCalories: null, maxMinutes: 30, vegetarian: false, count: 1 }),
             });
-            assert.equal(suggestions.status, 503);
-            assert.match((await suggestions.json()).error, /Connecte le compte ChatGPT/);
+            const reply = await suggestions.json();
+            assert.equal(suggestions.status, 503, reply.error);
+            assert.match(reply.error, /Connecte le compte ChatGPT/);
           }
           check().catch(error => { console.error(error); process.exitCode = 1; });
           JS

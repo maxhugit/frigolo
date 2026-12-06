@@ -1,10 +1,10 @@
 # Frigolo
 
-Frigolo est une PWA pour choisir les menus, préparer les courses d’une semaine et suivre les recettes qu’il reste à cuisiner.
+Frigolo est une PWA pour choisir les menus d’un foyer, préparer les courses et planifier les repas à cuisiner.
 
 ## Démarrage local
 
-Avec Node.js 24 ou une version ultérieure :
+Avec Node.js 24 ou une version ultérieure, installe les dépendances et démarre le serveur de développement.
 
 ```sh
 npm ci
@@ -20,16 +20,18 @@ npm run check
 
 ## Parcours
 
-- **Menus** · filtre les recettes par catégorie, cuisson, calories, durée ou régime. Choisis ensuite le moment et les portions pour la semaine.
-- **Produits** · compare les conditionnements illustrés. Les favoris correspondant à la recherche passent en premier, suivis des produits déjà achetés.
-- **Commande** · vérifie la liste consolidée, valide le panier, puis télécharge les courses. **Confirmer l’achat** ajoute son contenu à l’historique, accessible depuis cet onglet quelle que soit la semaine sélectionnée.
-- **À cuisiner** · ouvre une recette achetée pour voir les quantités et la préparation. Marque-la comme réalisée pour la retirer des repas à faire. Les produits achetés restent consultables pour la semaine sélectionnée.
+- **Menus** · filtre par catégorie, cuisson, calories, durée ou régime végétarien. Choisis le moment et les portions avant d’ajouter un repas au panier de la semaine. Le bouton **Personnaliser** ouvre un fil pour poser une question et enregistrer une variante dans cette semaine.
+- **Produits** · compare les conditionnements, le prix et le prix au kilo ou au litre lorsqu’il est disponible. La recherche Auchan est paginée. Tu peux trier par pertinence, prix, prix à la mesure ou délai de livraison. Les semaines passées ou dont l’achat est confirmé sont en consultation.
+- **Commande** · prépare la liste de courses à partir des menus et des produits supplémentaires. Frigolo regroupe les besoins équivalents quand tu prépares la liste ou que tu cliques sur **Vérifier**. Tu peux ajuster le stock et les formats. La vérification contrôle les offres Auchan et te propose les changements à valider. Passe en mode courses pour cocher les articles par rayon ou transfère la liste vers Auchan. Si le panier Auchan contient déjà des articles, la fenêtre te laisse le consulter, le vider après confirmation ou ajouter la nouvelle liste à son contenu. Confirme ensuite l’achat dans Frigolo pour retrouver les repas dans **À cuisiner**.
+- **À cuisiner** · planifie les repas sur dix jours glissants, par glisser-déposer sur ordinateur ou avec le sélecteur de jour fixe sur téléphone. Les créneaux sont **Matin**, **Midi**, **Goûter** et **Soir**. Les repas réalisés restent visibles avec une coche. Les repas non réalisés reviennent dans **À planifier** deux jours après leur date prévue.
 
-Les recettes ajoutées au panier sont conservées dans SQLite.
+Dans la fiche plein écran, coche les étapes au fil de la préparation. **Aide** ouvre un fil pour poser des questions, signaler un ingrédient manquant et appliquer une adaptation au repas en cours. **Recette en direct** propose un plat à partir des ingrédients disponibles et l’ajoute au créneau choisi pour aujourd’hui après confirmation. **Batch cooking** permet de préparer plusieurs plats ensemble avec les ingrédients communs, les prochaines étapes et un minuteur par plat.
+
+La semaine choisie est conservée au changement d’onglet. Le pied de page affiche la version, le journal des mises à jour et l’état de la connexion Auchan. L’administration permet de consulter les habitudes d’achat et de gérer la base des équivalences apprises après confirmation des achats.
 
 ## Docker sur Unraid
 
-Construis et lance le service avec `docker compose up -d --build`. Le volume `frigolo-data` conserve SQLite. Pour une sauvegarde à chaud, utilise une sauvegarde SQLite cohérente plutôt qu’une copie isolée du fichier pendant les écritures.
+Construis et lance le service avec `docker compose up -d --build`. Le volume `frigolo-data` conserve SQLite et les photos des recettes. Utilise une sauvegarde SQLite cohérente pendant que le service tourne.
 
 Le fichier Compose écoute sur localhost par défaut. Pour servir la PWA via un proxy dans un autre conteneur, raccorde Frigolo au réseau Docker privé du proxy et dirige le proxy vers le port 3000 du conteneur. Protège **l’ensemble** de l’application et de son API derrière Authentik et HTTPS. Une installation correspond à un foyer et partage son panier entre les utilisateurs autorisés. HTTPS permet l’installation PWA. Hors connexion, la PWA affiche un écran de reconnexion.
 
@@ -65,18 +67,16 @@ docker compose exec frigolo codex login --device-auth
 
 Autorise au préalable la connexion par code d’appareil dans les paramètres de sécurité ChatGPT. Ouvre le lien affiché par le terminal et saisis le code sur le site OpenAI. Le volume `frigolo-codex` conserve cette connexion. Il doit rester privé et séparé du volume de n’importe quelle autre installation Codex.
 
-Avec `FRIGOLO_WEEKLY_MENUS=1`, Frigolo prépare automatiquement 20 suggestions chaque semaine, réparties entre petits déjeuners, repas, entrées et desserts. La sélection comprend au moins trois recettes rapides pour le Bosch Cookit. La catégorie sert à filtrer les suggestions. Le moment du repas se choisit dans le panier.
+Avec `FRIGOLO_WEEKLY_MENUS=1`, Frigolo prépare 30 idées pour chacune des trois semaines affichées par la génération automatique, de **Cette semaine** à **Dans deux semaines**. La sélection couvre les petits déjeuners, les entrées, les repas, les desserts et les goûters. Elle privilégie les ingrédients de saison et s’inspire des traditions culinaires aux dates qui s’y prêtent.
 
-Les suggestions sont enregistrées par semaine dans SQLite. Le serveur prépare la semaine suivante dès le lundi, dans le fuseau Europe/Paris, et complète aussi la semaine en cours au premier démarrage. Après une erreur, il reprend les lots manquants.
+Les suggestions sont enregistrées par semaine dans SQLite. La première semaine du cycle est calculée dans le fuseau Europe/Paris. Après une erreur, le serveur reprend les lots manquants.
 
-Avec `FRIGOLO_RECIPE_IMAGES=1`, Codex CLI illustre les recettes en arrière-plan avec le compte ChatGPT connecté. Les photos WebP sont conservées dans le sous-répertoire `recipe-images` des données, à côté de la base SQLite. Une photo est supprimée lorsqu’au moins quatre semaines se sont écoulées depuis la fin de la semaine du panier et que le repas a été marqué comme réalisé.
+Avec `FRIGOLO_RECIPE_IMAGES=1`, Codex CLI illustre les recettes et les variantes enregistrées en arrière-plan avec le compte ChatGPT connecté. Les photos WebP sont conservées dans le sous-répertoire `recipe-images` des données, à côté de la base SQLite.
 
-Dans **Menus**, clique sur **Générer des menus** pour obtenir trois autres idées selon tes filtres et exclusions. L’application protégée doit rester réservée au titulaire qui autorise la génération avec son compte ChatGPT. Les calories générées sont indicatives.
+Dans **Menus**, clique sur **Générer des menus** pour choisir le nombre de propositions et donner tes consignes pour la semaine sélectionnée. Les filtres actifs s’appliquent à la génération. La personnalisation, l’aide en cuisine et la recette en direct utilisent aussi le compte ChatGPT connecté à l’instance. Les calories générées sont indicatives.
 
-### Mises à jour de Codex CLI
+## Images Docker et mises à jour de Codex CLI
 
-La dépendance est verrouillée dans `codex-cli/package-lock.json`. Dependabot vérifie chaque jour les nouvelles versions et ouvre une pull request. Le workflow **Vérifier et publier l’image** reconstruit Frigolo, vérifie la version et les options Codex utilisées, puis teste le démarrage de l’application. Après fusion sur `main`, l’image vérifiée reste téléchargeable pendant 30 jours dans les artefacts du workflow.
+La dépendance Codex CLI est verrouillée dans `codex-cli/package-lock.json` et Dependabot vérifie chaque jour sa version. Le workflow construit l’image pour les pull requests et les mises à jour de `main`, vérifie la version et les options de Codex, puis teste le démarrage de Frigolo dans un conteneur isolé. Sur `main`, l’archive de l’image vérifiée reste téléchargeable pendant 30 jours dans les artefacts de l’exécution. [Vérifier et publier l’image](https://github.com/maxhugit/frigolo/actions/workflows/image.yml)
 
-Pour l’installer sur Unraid, importe l’archive avec `docker load -i frigolo-<commit-court>.tar.gz`, puis utilise l’image `local/frigolo:<commit-court>` dans le fichier Compose et relance le service Frigolo.
-
-Les pull requests sont à fusionner après validation. Le conteneur Unraid peut être mis à jour en choisissant une image vérifiée tout en gardant ses deux volumes de données et de connexion.
+Pour l’installer sur Unraid, importe l’archive avec `docker load -i frigolo-<commit-court>.tar.gz`. Référence ensuite l’image `local/frigolo:<commit-court>` dans le fichier Compose et relance Frigolo avec les volumes `frigolo-data`, `frigolo-codex` et `frigolo-auchan` existants. Le suffixe correspond aux 12 premiers caractères du commit.
