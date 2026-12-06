@@ -1,5 +1,10 @@
 export const releases = [
   {
+    version: "0.3.16",
+    date: "6 décembre 2026",
+    changes: ["Créneau Goûter entre Midi et Soir dans le planning et la liste À cuisiner."],
+  },
+  {
     version: "0.3.15",
     date: "6 décembre 2026",
     changes: ["Les colonnes des jours du planning À cuisiner sont 30 % plus larges.",

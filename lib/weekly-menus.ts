@@ -9,7 +9,7 @@ const batches: { moment: Moment; category: MealCategory; cookit?: number }[] = [
   { moment: "Midi", category: "Repas", cookit: 2 },
   { moment: "Soir", category: "Repas", cookit: 1 },
   { moment: "Soir", category: "Dessert" },
-  { moment: "Midi", category: "Goûter" },
+  { moment: "Goûter", category: "Goûter" },
 ];
 const batchSize = weeklyMenuCount / batches.length;
 const recipesSchema = z.array(recipeSchema).max(weeklyMenuCount);

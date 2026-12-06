@@ -6,7 +6,7 @@ import Link from "next/link";
 import { ArrowRight, BookOpen, CalendarDays, Check, ChevronLeft, ChevronRight, Gauge, Leaf, ListFilter, Lock, Moon, Plus, Search, Settings, ShoppingBag, ShoppingBasket, Sparkles, Star, Sun, Utensils, X } from "lucide-react";
 import { z } from "zod";
 import { compareProducts, productSorts, sampleProducts, type AuchanVerification, type CatalogueResult, type ProductListing, type ProductSort } from "@/lib/catalogue";
-import { automaticMenuWeeks, basketClosure, cookingMethods, emptyBasket, euro, lowCalorieLimit, maxCustomMenusPerRequest, maxMenuInstructionsLength, mealCategories, mealSchema, mondayInParis, mondaySchema, moments, productIdentity, productSearchText, recipeCategory, recipeCooking, recipeSchema, relativeWeekLabel, sameProduct, shiftWeek, suggestionSchema, weeklyMenuCount, weekLabel, type Basket, type CookingMethod, type Meal, type MealCategory, type Moment, type Product, type Recipe, type ShoppingHistory, type Suggestion, type Versioned } from "@/lib/domain";
+import { automaticMenuWeeks, basketClosure, cookingMethods, emptyBasket, euro, lowCalorieLimit, maxCustomMenusPerRequest, maxMenuInstructionsLength, mealCategories, mealSchema, mondayInParis, mondaySchema, moments, productIdentity, productSearchText, recipeCategory, recipeCooking, recipeMoment, recipeSchema, relativeWeekLabel, sameProduct, shiftWeek, suggestionSchema, weeklyMenuCount, weekLabel, type Basket, type CookingMethod, type Meal, type MealCategory, type Moment, type Product, type Recipe, type ShoppingHistory, type Suggestion, type Versioned } from "@/lib/domain";
 
 import { Commandes, type OrderBasketSelection } from "./commandes";
 import { BasketRow } from "./basket-row";
@@ -503,7 +503,7 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
   function selectRecipe(recipe: Suggestion) {
     if (busy || sourceBasketLocked || addedRecipes.has(recipeSelectionKey(recipe))) return;
     setError("");
-    setMealEditor({ week, editing: false, meal: { id: crypto.randomUUID(), recipe: recipeSchema.parse(recipe), moment: recipe.moment, portions: defaultPortions } });
+    setMealEditor({ week, editing: false, meal: { id: crypto.randomUUID(), recipe: recipeSchema.parse(recipe), moment: recipeMoment(recipe), portions: defaultPortions } });
   }
   function editMeal(target: string, meal: Meal) {
     setError("");
@@ -714,7 +714,7 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
               return <article className="surface card" key={recipe.title + i}>
               <button type="button" className="recipe-visual" aria-label={`Voir la recette de ${recipe.title}`}
                 aria-describedby={indicators.length ? `recipe-indicators-${i}` : undefined}
-                onClick={() => setRecipeDetail({ recipe, moment: recipe.moment, portions: defaultPortions })}>
+                onClick={() => setRecipeDetail({ recipe, moment: recipeMoment(recipe), portions: defaultPortions })}>
                 {photo ? <Image className="recipe-image" src={photo} width={600} height={400} alt="" unoptimized />
                   : <span className="recipe-fallback"><Utensils size={24} /> Voir la recette</span>}
                 {recipeCooking(recipe) === "Bosch Cookit" && <span className="cookit-badge" title="Bosch Cookit"><span className="cookit-robot" aria-hidden="true" /><span className="cookit-label">Cookit</span></span>}

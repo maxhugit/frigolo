@@ -2,7 +2,7 @@ import { z } from "zod";
 import { db } from "@/lib/database";
 import { basketSchema, dateInParis, mondaySchema, shiftWeek } from "@/lib/domain";
 import { readyMealImages } from "@/lib/recipe-images";
-import { completeCookingMeal, cookingChange, cookingProgress, cookingWindow, expireCookingSlot, type CookingMeal, type CookingProgress } from "@/lib/cooking-planner";
+import { completeCookingMeal, cookingChange, cookingMealMoment, cookingProgress, cookingWindow, expireCookingSlot, type CookingMeal, type CookingProgress } from "@/lib/cooking-planner";
 
 export const runtime = "nodejs";
 const headers = { "Cache-Control": "no-store" };
@@ -74,7 +74,7 @@ export async function PATCH(request: Request) {
         break;
       }
       case "done":
-        progress = completeCookingMeal(progress, today, meal.moment);
+        progress = completeCookingMeal(progress, today, cookingMealMoment(meal));
         meal.done = true;
         database.prepare("UPDATE baskets SET revision=revision+1, content=? WHERE week=?").run(JSON.stringify(basket), week);
         break;

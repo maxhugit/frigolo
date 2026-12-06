@@ -6,7 +6,7 @@ export const maxCustomMenusPerRequest = 10;
 export const maxMenuInstructionsLength = 1000;
 export const lowCalorieLimit = 500;
 
-export const moments = ["Matin", "Midi", "Soir"] as const;
+export const moments = ["Matin", "Midi", "Goûter", "Soir"] as const;
 export type Moment = typeof moments[number];
 export const mealCategories = ["Petit déjeuner", "Repas", "Dessert", "Entrée", "Goûter"] as const;
 export const auchanProductPath = /^\/[a-z0-9-]+\/pr-[a-z0-9-]+$/i;
@@ -36,7 +36,11 @@ export const suggestionSchema = recipeSchema.extend({ image: z.string().optional
 export type Suggestion = z.infer<typeof suggestionSchema>;
 
 export function recipeCategory(recipe: Recipe): MealCategory {
-  return recipe.category ?? (recipe.moment === "Matin" ? "Petit déjeuner" : "Repas");
+  return recipe.category ?? (recipe.moment === "Matin" ? "Petit déjeuner" : recipe.moment === "Goûter" ? "Goûter" : "Repas");
+}
+
+export function recipeMoment(recipe: Recipe): Moment {
+  return recipeCategory(recipe) === "Goûter" ? "Goûter" : recipe.moment;
 }
 
 export function recipeCooking(recipe: Recipe): Recipe["cooking"] {

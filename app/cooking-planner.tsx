@@ -1,13 +1,13 @@
 "use client";
 
 import Image from "next/image";
-import { ArrowLeft, CalendarDays, Check, ChevronLeft, ChevronRight, Coffee, List, Moon, Plus, Sun, Utensils, X } from "lucide-react";
+import { ArrowLeft, CalendarDays, Check, ChevronLeft, ChevronRight, Coffee, Cookie, List, Moon, Plus, Sun, Utensils, X } from "lucide-react";
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
-import { cookingDateLabel, cookingDayName, cookingMealKey, cookingWindow, type CookingChange, type CookingMeal, type CookingProgress } from "@/lib/cooking-planner";
+import { cookingDateLabel, cookingDayName, cookingMealKey, cookingMealMoment, cookingWindow, type CookingChange, type CookingMeal, type CookingProgress } from "@/lib/cooking-planner";
 import { dateInParis, moments, shiftWeek, type Moment } from "@/lib/domain";
 import { RecipeDetails } from "./recipe-details";
 
-const momentIcons = { Matin: Coffee, Midi: Sun, Soir: Moon };
+const momentIcons = { Matin: Coffee, Midi: Sun, Goûter: Cookie, Soir: Moon };
 const utc = (date: string) => new Date(date + "T00:00:00Z");
 const dateLabel = (date: string) => cookingDateLabel.format(utc(date));
 const dayLabel = (date: string) => cookingDayName.format(utc(date));
@@ -185,7 +185,7 @@ export function CookingPlanner({ onChange }: { onChange: () => void }) {
     } finally { saving.current = false; setBusy(false); }
   }
 
-  function showSchedule(item?: CookingMeal, date = dates[dayIndex], moment = item?.progress.slot?.moment ?? item?.meal.moment ?? "Midi") {
+  function showSchedule(item?: CookingMeal, date = dates[dayIndex], moment = item?.progress.slot?.moment ?? (item ? cookingMealMoment(item.meal) : "Midi")) {
     setError("");
     setSchedule({ item, date: date < today ? today : date, moment });
   }

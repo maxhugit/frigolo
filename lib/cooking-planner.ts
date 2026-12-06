@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { moments, type Meal, type Moment } from "./domain";
+import { moments, recipeMoment, type Meal, type Moment } from "./domain";
 
 export const cookingWindow = 10;
 const slot = z.object({ date: z.iso.date(), moment: z.enum(moments) });
@@ -21,6 +21,10 @@ export type CookingChange = z.infer<typeof cookingChange>;
 export type CookingProgress = z.infer<typeof cookingProgress>;
 export type CookingMeal = { week: string; purchaseId: string; meal: Meal; photo?: string; progress: CookingProgress };
 export const cookingMealKey = (item: Pick<CookingMeal, "purchaseId" | "meal">) => item.purchaseId + ":" + item.meal.id;
+
+export function cookingMealMoment(meal: Meal): Moment {
+  return meal.moment === meal.recipe.moment ? recipeMoment(meal.recipe) : meal.moment;
+}
 
 export const cookingDayName = new Intl.DateTimeFormat("fr-FR", { weekday: "long", timeZone: "UTC" });
 export const cookingDateLabel = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", timeZone: "UTC" });
