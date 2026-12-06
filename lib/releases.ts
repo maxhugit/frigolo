@@ -1,5 +1,13 @@
 export const releases = [
   {
+    version: "0.3.6",
+    date: "6 décembre 2026",
+    changes: [
+      "Le bouton Équivalents à résoudre reste sur la rangée des autres actions et les lignes à résoudre reprennent son fond jaune.",
+      "Panier compact et bouton de bascule entre les modes clair et sombre.",
+    ],
+  },
+  {
     version: "0.3.5",
     date: "6 décembre 2026",
     changes: ["Total de la commande à droite et actions de la liste de courses sur une seule rangée."],

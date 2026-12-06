@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { ArrowDownToLine, ArrowLeft, ArrowRight, Check, ChevronRight, ListChecks, Minus, Plus, Search, Send, ShoppingBag, Sparkles, X } from "lucide-react";
+import { ArrowDownToLine, ArrowLeft, ArrowRight, Check, ChevronRight, ListChecks, Minus, Plus, Search, Send, ShoppingBag, Sparkles, TriangleAlert, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { AuchanVerification, CatalogueResult, ProductListing } from "@/lib/catalogue";
 import { euro, quantity, weekLabel, type Order, type OrderOfferCheck, type OrderOfferStatus, type Product, type ShoppingLine, type Versioned } from "@/lib/domain";
@@ -388,6 +388,7 @@ export function Commandes({ week, sessionVersion, basketChanges, onBasket, onCoo
   const missing = groceries.filter(line => !line.product || !line.product.id.startsWith("auchan-")).length;
   const issues = groceries.filter(line => !!lineOfferIssue(line, selected.offerChecks?.[line.key])).length;
   const showIssues = issuesOnly && issues > 0;
+  const issuesLabel = showIssues ? "Afficher toute la liste" : count(issues, "équivalent à résoudre", "équivalents à résoudre");
   const stage = selected.purchase ? 3 : selected.auchanSentAt || selected.transferPending ? 2 : plan ? 1 : 0;
   const price = estimate(selected);
   const stateLabel = (order: Order) => order.purchase ? "Achat confirmé" : order.auchanSentAt ? "Transmise" :
@@ -452,7 +453,7 @@ export function Commandes({ week, sessionVersion, basketChanges, onBasket, onCoo
               {plan?.map(line => {
                 const issue = lineOfferIssue(line, selected.offerChecks?.[line.key]);
                 if (showIssues && !issue) return null;
-                return <li className="order-edit-row" key={line.key} data-skipped={line.skipped || undefined}>
+                return <li className="order-edit-row" key={line.key} data-skipped={line.skipped || undefined} data-offer-issue={!!issue || undefined}>
                   <button type="button" className="order-line-button" disabled={pending || line.skipped} onClick={() => setPicker(line)}
                     aria-label={`${issue ? "Trouver un équivalent pour" : "Modifier"} ${line.label}`}>
                     <ProductThumbnail key={line.product?.image} product={line.product} />
@@ -488,10 +489,14 @@ export function Commandes({ week, sessionVersion, basketChanges, onBasket, onCoo
           {feedback && <p role="alert" className="error small">{feedback}</p>}
           {(notice || progress) && <p role="status" className="small">{progress || notice}</p>}
           {stage === 1 && !shopping && <div className="order-plan-footer">
-            {issues > 0 && <button className="button order-issues" aria-pressed={showIssues} onClick={() => {
-              setIssuesOnly(!showIssues); scroll.current?.scrollTo(0, 0);
-            }}>{showIssues ? "Afficher toute la liste" : count(issues, "équivalent à résoudre", "équivalents à résoudre")}</button>}
-            <div className="order-plan-buttons">
+            <div className="order-plan-buttons" data-has-issues={issues > 0 || undefined}>
+              {issues > 0 && <button type="button" className="button order-issues" aria-label={issuesLabel} title={issuesLabel}
+                aria-pressed={showIssues} onClick={() => {
+                  setIssuesOnly(!showIssues); scroll.current?.scrollTo(0, 0);
+                }}>
+                <span className="order-issues-label" aria-hidden="true">{issuesLabel}</span>
+                <span className="order-issues-count" aria-hidden="true"><TriangleAlert size={14} />{issues}</span>
+              </button>}
               <button type="button" className="button" aria-label="Vérifier chez Auchan" disabled={pending || !groceries.length}
                 onClick={() => void run(async order => { await verify(order); })}>
                 <Search size={16} /><span aria-hidden="true">Vérifier<span className="order-action-long"> chez Auchan</span></span>

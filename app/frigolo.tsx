@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Image from "next/image";
-import { ArrowRight, BookOpen, CalendarDays, Check, ChevronLeft, ChevronRight, Gauge, Leaf, ListFilter, Plus, Search, ShoppingBag, ShoppingBasket, Sparkles, Star, Utensils, X } from "lucide-react";
+import { ArrowRight, BookOpen, CalendarDays, Check, ChevronLeft, ChevronRight, Gauge, Leaf, ListFilter, Moon, Plus, Search, ShoppingBag, ShoppingBasket, Sparkles, Star, Sun, Utensils, X } from "lucide-react";
 import { z } from "zod";
 import { compareProducts, productSorts, sampleProducts, type AuchanVerification, type CatalogueResult, type ProductListing, type ProductSort } from "@/lib/catalogue";
 import { cookingMethods, emptyBasket, euro, ingredientsFor, lowCalorieLimit, mealCategories, mealSchema, mondayInParis, mondaySchema, moments, productIdentity, productSearchText, quantity, recipeCategory, recipeCooking, recipeSchema, relativeWeekLabel, sameProduct, shiftWeek, suggestionSchema, weeklyMenuCount, weekLabel, type Basket, type CookingMethod, type Meal, type MealCategory, type Moment, type Product, type ShoppingHistory, type Suggestion, type Versioned } from "@/lib/domain";
@@ -10,6 +10,7 @@ import { cookingMethods, emptyBasket, euro, ingredientsFor, lowCalorieLimit, mea
 import { Commandes } from "./commandes";
 import { frigoloTabs, type FrigoloTab } from "@/lib/navigation";
 import { releases } from "@/lib/releases";
+import { themeStorageKey } from "@/lib/theme";
 type RecipeDetail = Omit<Meal, "id"> & { id?: string };
 const defaultPortions = 4;
 const mealDraftKey = "frigolo-meal-draft";
@@ -27,6 +28,13 @@ const auchanStatusLabels = {
 
 function requiresLogin(response: Response) {
   return response.type === "opaqueredirect" || response.status === 401 || response.status === 403;
+}
+
+function toggleTheme() {
+  const root = document.documentElement;
+  const theme = root.dataset.theme === "dark" ? "light" : "dark";
+  root.dataset.theme = theme;
+  try { localStorage.setItem(themeStorageKey, theme); } catch {}
 }
 
 function Modal({ title, children, onClose, className }: {
@@ -532,7 +540,8 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
   return <div className="app">
     <header className="top"><div className="top-inner">
       <button className="brand" onClick={() => navigate("Menus")}><Image src="/icon-192.png?v=2" width={39} height={39} alt="" unoptimized />Frigolo</button>
-      {page !== "Commande" && <div className="header-controls">
+      <div className="header-controls">
+        {page !== "Commande" && <>
         <div className="week-controls">
           <button className="icon-button" disabled={pending || week <= currentWeek} aria-label="Semaine précédente" onClick={() => changeWeek(shiftWeek(week, -7))}><ChevronLeft size={17} /></button>
           <button type="button" className="week-display" aria-label="Revenir à cette semaine" title="Revenir à cette semaine"
@@ -545,8 +554,15 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
           </button>
           <button className="icon-button" disabled={pending || week >= lastWeek} aria-label="Semaine suivante" onClick={() => changeWeek(shiftWeek(week, 7))}><ChevronRight size={17} /></button>
         </div>
-        <button className="button header-basket" aria-label={`Panier, ${count} éléments`} aria-haspopup="dialog" onClick={() => setCartOpen(true)}><ShoppingBasket size={18} /><span className="basket-label">Panier</span><span className="basket-count">{count}</span></button>
-      </div>}
+        <button type="button" className="button header-basket" aria-label={`Panier, ${count} éléments`} aria-haspopup="dialog" onClick={() => setCartOpen(true)}>
+          <ShoppingBasket size={18} aria-hidden="true" /><span className="basket-count" aria-hidden="true">{count}</span>
+        </button>
+        </>}
+        <button type="button" className="icon-button theme-toggle" onClick={toggleTheme}>
+          <span className="theme-show-light"><Moon size={18} aria-hidden="true" /><span className="sr-only">Activer le mode sombre</span></span>
+          <span className="theme-show-dark"><Sun size={18} aria-hidden="true" /><span className="sr-only">Activer le mode clair</span></span>
+        </button>
+      </div>
     </div></header>
     <nav className="nav" aria-label="Sections"><div className="nav-inner">
       {([["Menus", BookOpen], ["Produits", Search], ["Commande", ShoppingBag], ["À cuisiner", Utensils]] as const).map(([name, Icon]) =>
