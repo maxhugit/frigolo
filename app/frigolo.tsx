@@ -5,7 +5,7 @@ import Image from "next/image";
 import { ArrowDownToLine, ArrowRight, BookOpen, CalendarDays, Check, ChevronLeft, ChevronRight, Plus, Search, ShoppingBag, ShoppingBasket, Sparkles, Utensils, X } from "lucide-react";
 import { z } from "zod";
 import { sampleProducts, suggestions } from "@/lib/catalogue";
-import { emptyBasket, euro, ingredientsFor, moments, quantity, recipeSchema, shiftWeek, weekLabel, type Basket, type Meal, type Moment, type Product, type Suggestion, type Versioned } from "@/lib/domain";
+import { emptyBasket, euro, ingredientsFor, mondayInParis, moments, quantity, recipeSchema, relativeWeekLabel, shiftWeek, weekLabel, type Basket, type Meal, type Moment, type Product, type Suggestion, type Versioned } from "@/lib/domain";
 
 type PageName = "Menus" | "Produits" | "Commande" | "À cuisiner";
 
@@ -59,6 +59,7 @@ function BasketPanel({ basket, week, pending, edit, remove, adjust, navigate }: 
 
 export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWeek: string }) {
   const [week, setWeek] = useState(initialWeek);
+  const [currentWeek, setCurrentWeek] = useState(thisWeek);
   const [stored, setStored] = useState<Versioned | null>(null);
   const [retry, setRetry] = useState(0);
   const [page, setPage] = useState<PageName>("Menus");
@@ -90,8 +91,15 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
     }
     const media = window.matchMedia("(max-width: 720px)");
     const closeOnDesktop = () => { if (!media.matches) setMobileCart(false); };
+    const refreshCurrentWeek = () => setCurrentWeek(mondayInParis());
     media.addEventListener("change", closeOnDesktop);
-    return () => media.removeEventListener("change", closeOnDesktop);
+    window.addEventListener("focus", refreshCurrentWeek);
+    const calendarTimer = window.setInterval(refreshCurrentWeek, 60000);
+    return () => {
+      media.removeEventListener("change", closeOnDesktop);
+      window.removeEventListener("focus", refreshCurrentWeek);
+      window.clearInterval(calendarTimer);
+    };
   }, []);
 
   useEffect(() => {
@@ -233,7 +241,14 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
       <div className="header-controls">
         <div className="week-controls">
           <button className="icon-button" disabled={pending} aria-label="Semaine précédente" onClick={() => changeWeek(shiftWeek(week, -7))}><ChevronLeft size={17} /></button>
-          <span aria-live="polite"><CalendarDays size={16} />{weekLabel(week)}</span>
+          <button type="button" className="week-display" aria-label="Revenir à cette semaine"
+            disabled={pending || week === currentWeek} onClick={() => changeWeek(currentWeek)}>
+            <CalendarDays size={16} />
+            <span className="week-period" aria-live="polite">
+              <strong>{relativeWeekLabel(week, currentWeek)}</strong>
+              <span>{weekLabel(week)}</span>
+            </span>
+          </button>
           <button className="icon-button" disabled={pending} aria-label="Semaine suivante" onClick={() => changeWeek(shiftWeek(week, 7))}><ChevronRight size={17} /></button>
         </div>
         <button className="button header-basket" onClick={() => window.matchMedia("(max-width: 720px)").matches ? setMobileCart(true) : desktopCart.current?.focus()}><ShoppingBasket size={18} />Panier <span>{count}</span></button>
@@ -242,7 +257,7 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
     <nav className="nav" aria-label="Sections"><div className="nav-inner">
       {([["Menus", BookOpen], ["Produits", Search], ["Commande", ShoppingBag], ["À cuisiner", Utensils]] as const).map(([name, Icon]) =>
         <button key={name} aria-current={page === name ? "page" : undefined} onClick={() => navigate(name)}><Icon size={17} />{name}</button>)}
-      <button className="today" disabled={pending || week === thisWeek} onClick={() => changeWeek(thisWeek)}>Cette semaine</button>
+      <button className="today" disabled={pending || week === currentWeek} onClick={() => changeWeek(currentWeek)}>Cette semaine</button>
     </div></nav>
 
     <main className="layout">

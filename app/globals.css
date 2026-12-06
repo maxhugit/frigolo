@@ -18,7 +18,11 @@ svg{flex-shrink:0;vertical-align:middle}
 .brand{font-size:1.7rem;border:0;background:none;display:flex;align-items:center;gap:10px}
 .brand span{display:grid;place-items:center;width:39px;height:39px;border-radius:12px;background:var(--accent);color:white}
 .week-controls{gap:4px}
-.week-controls span{display:flex;align-items:center;gap:6px;min-width:98px}
+.week-display{display:flex;align-items:center;gap:6px;justify-content:center;min-height:44px;min-width:112px;border:0;border-radius:8px;background:transparent;padding:3px 4px;color:var(--ink)}
+.week-display:disabled{opacity:1}
+.week-period{display:grid;justify-items:start;gap:1px;line-height:1.2;white-space:nowrap;font-size:.81rem}
+.week-period strong{color:var(--accent);font-weight:650}
+.week-period span{color:var(--muted);font-size:.76rem}
 .button,.icon-button,.nav button,.chips button,.text-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;border:1px solid var(--border);border-radius:8px;background:var(--paper);padding:7px 12px;text-decoration:none}
 .button,.text-button{font-weight:550}
 .icon-button{min-width:36px;padding:4px}
@@ -90,5 +94,7 @@ dialog::backdrop{background:#192944a0}
 .recipe-detail li{margin-block:5px}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 @media(max-width:980px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:720px){.desktop-cart{display:none}.layout{grid-template-columns:1fr}.top-inner,.nav-inner,.layout{padding-inline:13px}.nav-inner{gap:4px}.nav button{padding-inline:8px}.nav .today{margin-left:0}.header-controls{gap:5px}.cards{gap:9px}.card-content{padding:9px}.heading{align-items:flex-start}}
+@media(max-width:720px){.desktop-cart{display:none}.layout{grid-template-columns:1fr}.top-inner,.layout{padding-inline:13px}.nav-inner{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;padding-inline:8px}
+.nav button{min-width:0;min-height:44px;padding:4px 1px;flex-direction:column;gap:2px;white-space:nowrap;font-size:.75rem}
+.nav .today{display:none}.header-controls{gap:5px}.cards{gap:9px}.card-content{padding:9px}.heading{align-items:flex-start}}
 @media(pointer:coarse){button:not(:disabled),.cart-line .icon-button,.cart-line .text-button{min-height:44px}}

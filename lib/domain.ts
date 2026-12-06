@@ -84,3 +84,12 @@ export function weekLabel(week: string) {
   const formatter = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", timeZone: "UTC" });
   return formatter.formatRange(new Date(week + "T00:00:00Z"), new Date(shiftWeek(week, 6) + "T00:00:00Z"));
 }
+
+
+export function relativeWeekLabel(week: string, currentWeek: string) {
+  const offset = (Date.parse(week) - Date.parse(currentWeek)) / (7 * 86400000);
+  if (offset === 0) return "Cette semaine";
+  if (offset === 1) return "Semaine suivante";
+  if (offset === -1) return "Semaine précédente";
+  return offset > 0 ? `Dans ${offset} semaines` : `Il y a ${-offset} semaines`;
+}

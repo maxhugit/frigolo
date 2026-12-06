@@ -47,18 +47,39 @@ jobs:
             printf "%s\n" "$features" | grep -q "^shell_tool "
             printf "%s\n" "$features" | grep -q "^unified_exec "
           '
-          cid=$(docker run -d -p 127.0.0.1::3000 frigolo:ci)
+          cid=$(docker run -d frigolo:ci)
           cleanup() {
             if [ "$?" -ne 0 ]; then docker logs "$cid"; fi
             docker stop "$cid" >/dev/null
             docker rm "$cid" >/dev/null
           }
           trap cleanup EXIT
-          port=$(docker port "$cid" 3000/tcp | cut -d: -f2)
-          curl -fsS --retry 10 --retry-connrefused "http://127.0.0.1:$port/api/semaines?week=2026-12-07" | jq -e '.revision == 0'
-          curl -fsS "http://127.0.0.1:$port/manifest.webmanifest" | jq -e '.display == "standalone"'
-          status=$(curl -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"moment":"Midi","maxCalories":null,"maxMinutes":30,"vegetarian":false,"exclusions":""}' "http://127.0.0.1:$port/api/suggestions")
-          test "$status" = 503
+          docker exec -i "$cid" node <<'JS'
+          const assert = require("node:assert/strict");
+          const { setTimeout: sleep } = require("node:timers/promises");
+          const base = "http://127.0.0.1:3000";
+          async function check() {
+            let ready = false;
+            for (let attempt = 0; attempt < 20; attempt++) {
+              try {
+                const response = await fetch(base + "/api/semaines?week=2026-12-07", {signal: AbortSignal.timeout(1500)});
+                if (response.ok && (await response.json()).revision === 0) { ready = true; break; }
+              } catch {}
+              await sleep(500);
+            }
+            assert.ok(ready, "Frigolo ne répond pas sur son port interne");
+            const manifest = await fetch(base + "/manifest.webmanifest");
+            assert.equal(manifest.status, 200);
+            assert.equal((await manifest.json()).display, "standalone");
+            const suggestions = await fetch(base + "/api/suggestions", {
+              method: "POST", headers: {"Content-Type": "application/json"},
+              body: JSON.stringify({moment:"Midi",maxCalories:null,maxMinutes:30,vegetarian:false,exclusions:""}),
+            });
+            assert.equal(suggestions.status, 503);
+            assert.match((await suggestions.json()).error, /Connecte le compte ChatGPT/);
+          }
+          check().catch(error => { console.error(error); process.exitCode = 1; });
+          JS
 
       - name: Publier l’image vérifiée
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
