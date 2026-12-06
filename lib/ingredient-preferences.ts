@@ -2,11 +2,12 @@ import { useHabitualProducts } from "./application-settings";
 import { db } from "./database";
 import { productSchema, productSearchText, type Basket, type Product, type ShoppingLine } from "./domain";
 import { verifyShoppingOffers } from "./order-catalogue";
-import { fitHabitualPackage, makeShoppingPlan } from "./shopping-plan";
+import { shoppingIngredientName, shoppingIngredientNames } from "./shopping-ingredients";
+import { compatibleIngredient, fitHabitualPackage, makeShoppingPlan } from "./shopping-plan";
 
-function preferenceKey(line: ShoppingLine) {
+function preferenceKey(line: ShoppingLine, label = shoppingIngredientName(line.label)) {
   if (!line.need) return null;
-  const name = productSearchText(line.label).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const name = productSearchText(label).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   return name ? JSON.stringify([name, line.need.unit]) : null;
 }
 
@@ -23,13 +24,16 @@ export function rememberPurchasedIngredients(week: string, purchase: Basket["pur
 function preferredProducts(line: ShoppingLine) {
   const key = preferenceKey(line);
   if (!key) return [];
-  const rows = db().prepare(`SELECT week, content FROM ingredient_preferences
-    WHERE ingredient_key = ? ORDER BY observed_at DESC`).all(key);
+  const keys = [...new Set([key, ...shoppingIngredientNames(line.label).flatMap(name =>
+    [preferenceKey(line, name), preferenceKey(line, name.replace(/œ/gi, "oe"))])])].filter(value => value !== null);
+  const rows = db().prepare(`SELECT ingredient_key, week, content FROM ingredient_preferences
+    WHERE ingredient_key IN (${keys.map(() => "?").join(",")}) ORDER BY observed_at DESC`).all(...keys);
   const items = new Map<string, { product: Product; score: number; weeks: Set<string> }>();
   for (const row of rows) {
     const parsed = productSchema.safeParse(JSON.parse(String(row.content)));
     if (!parsed.success) continue;
     const product = parsed.data;
+    if (row.ingredient_key !== key && !compatibleIngredient(shoppingIngredientName(line.label), product.name)) continue;
     const item = items.get(product.id) ?? { product, score: 0, weeks: new Set<string>() };
     const week = String(row.week);
     if (!item.weeks.has(week)) {

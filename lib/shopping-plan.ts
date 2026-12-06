@@ -1,17 +1,58 @@
-import { ingredientKey, ingredientsFor, productSearchText, type Basket, type OrderOfferCheck, type OrderOfferProposal, type Product, type ShoppingLine } from "./domain";
+import { productSearchText, type Basket, type OrderOfferCheck, type OrderOfferProposal, type Product, type ShoppingLine } from "./domain";
+import { shoppingAssignmentKey, shoppingIngredientKey, shoppingIngredientName, shoppingIngredientNames, shoppingIngredientsFor } from "./shopping-ingredients";
 
 export function makeShoppingPlan(basket: Pick<Basket, "meals" | "products" | "ingredientProducts">): ShoppingLine[] {
-  const assigned = new Map(basket.ingredientProducts.map(item => [item.key, item.product]));
-  const ingredients = ingredientsFor(basket.meals);
+  const assigned = new Map<string, Product[]>();
+  for (const { key, product } of basket.ingredientProducts) {
+    const normalized = shoppingAssignmentKey(key);
+    const products = assigned.get(normalized) ?? [];
+    products.push(product);
+    assigned.set(normalized, products);
+  }
+  const ingredients = shoppingIngredientsFor(basket.meals);
   return [
     ...ingredients.map(ingredient => {
-      const key = ingredientKey(ingredient);
-      return { key: "ingredient:" + key, label: ingredient.name,
+      const key = shoppingIngredientKey(ingredient);
+      const line: ShoppingLine = { key: "ingredient:" + key, label: ingredient.name,
         need: { quantity: ingredient.quantity, unit: ingredient.unit },
-        product: assigned.get(key) ?? null, skipped: false };
+        product: null, skipped: false };
+      const products = assigned.get(key) ?? [];
+      return { ...line, product: products.length === 1 && shoppingIngredientNames(line.label).length === 1
+        ? products[0] : existingPackage(line, products) };
     }),
     ...basket.products.map(product => ({ key: "produit:" + product.id, label: product.name, product, skipped: false })),
   ];
+}
+
+export function consolidateShoppingPlan(plan: ShoppingLine[]) {
+  const groups = new Map<string, ShoppingLine[]>();
+  for (const line of plan) {
+    if (!line.need || line.skipped) continue;
+    const key = shoppingIngredientKey({ name: line.label, unit: line.need.unit });
+    const group = groups.get(key) ?? [];
+    group.push(line);
+    groups.set(key, group);
+  }
+  const merged = new Map<ShoppingLine, ShoppingLine | null>();
+  for (const lines of groups.values()) {
+    if (lines.length < 2) continue;
+    const [first] = lines;
+    const unit = first.need?.unit;
+    if (!unit || lines.some(line => {
+      if (!line.product) return false;
+      const expected = fitHabitualPackage(line, line.product)?.units ?? 1;
+      return expected !== line.product.units;
+    })) continue;
+    const quantity = lines.reduce((total, line) => total + (line.need?.quantity ?? 0), 0);
+    const stock = lines.reduce((total, line) => total + (line.stock ?? 0), 0);
+    const consolidated: ShoppingLine = { key: first.key, label: shoppingIngredientName(first.label),
+      need: { quantity, unit }, stock: stock || undefined, product: null, skipped: stock >= quantity };
+    const product = existingPackage(consolidated, lines.flatMap(line => line.product ? [line.product] : []));
+    const habitual = product && lines.some(line => line.habitual && line.product?.id === product.id);
+    merged.set(first, { ...consolidated, product, habitual: habitual || undefined });
+    for (const line of lines.slice(1)) merged.set(line, null);
+  }
+  return merged.size ? plan.flatMap(line => merged.has(line) ? merged.get(line) ?? [] : [line]) : plan;
 }
 
 const massAndVolume: Record<string, { unit: "g" | "ml"; scale: number }> = {
@@ -50,6 +91,10 @@ export function compatibleIngredient(label: string, name: string) {
   if (!wanted.length || !wanted.every(word => supplied.includes(word) || supplied.includes(word + "s") ||
     word.endsWith("s") && supplied.includes(word.slice(0, -1)))) return false;
   const normalized = productSearchText(name);
+  const wantedName = productSearchText(shoppingIngredientName(label));
+  if (wantedName === "beurre doux" && /\b(?:demi[ -]sel|sale)\b/.test(normalized)) return false;
+  if ((wantedName === "pomme de terre" || wantedName === "patate douce") &&
+      /\b(?:gnocchis?|frites?|dauphines?|duchesses?|rissolees?|gratins?)\b/.test(normalized)) return false;
   if (!wanted.includes("sans") && /\bsans (?:lactose|gluten|sucre)\b/.test(normalized)) return false;
   if (supplied.some(word => ["caille", "cailles", "puree", "veloute", "soupe", "chips"].includes(word) &&
       !wanted.includes(word) && !wanted.includes(word.replace(/s$/, "")))) return false;
@@ -85,6 +130,17 @@ export function selectPackage(line: ShoppingLine, products: Basket["products"]) 
   const candidates = matchingPackages(line, products, { ...line.need, quantity: remaining(line) });
   const [best, alternative] = candidates;
   return best ? { product: best.product, saving: alternative && alternative.cost > best.cost ? alternative.cost - best.cost : undefined } : null;
+}
+
+function existingPackage(line: ShoppingLine, products: Product[]) {
+  const distinct = [...new Map(products.map(product => [product.auchanOffer?.offerId ?? product.id, product])).values()];
+  const chosen = selectPackage(line, distinct)?.product;
+  if (chosen) return chosen;
+  return distinct.flatMap(product => {
+    if (!compatibleIngredient(line.label, product.name)) return [];
+    const fitted = fitHabitualPackage(line, product);
+    return fitted ? [fitted] : [];
+  })[0] ?? null;
 }
 
 export function compareShoppingOffer(line: ShoppingLine, check: OrderOfferCheck, products: Product[]): OrderOfferProposal | undefined {

@@ -1,5 +1,10 @@
 export const releases = [
   {
+    version: "0.3.20",
+    date: "7 décembre 2026",
+    changes: ["Les ingrédients équivalents sont regroupés et leurs quantités additionnées à la préparation de la liste de courses et lors de la vérification."],
+  },
+  {
     version: "0.3.19",
     date: "6 décembre 2026",
     changes: ["Batch cooking suggère par quel plat commencer, quoi préparer pendant un minuteur et quand revenir vérifier une cuisson."],

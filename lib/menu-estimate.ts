@@ -1,5 +1,6 @@
-import { ingredientKey, ingredientsFor, productSearchText, type Order, type Product, type Recipe } from "./domain";
+import { productSearchText, type Order, type Product, type Recipe } from "./domain";
 import { aisleFor, type ShoppingAisle } from "./shopping-aisles";
+import { shoppingAssignmentKey, shoppingIngredientKey, shoppingIngredientsFor } from "./shopping-ingredients";
 import { compatibleIngredient, packageSize } from "./shopping-plan";
 
 type Ingredient = Recipe["ingredients"][number];
@@ -38,12 +39,12 @@ function sampleRate(sample: PriceSample) {
 export function menuPriceEstimator(orders: Order[]) {
   const samples = new Map<string, Map<string, number>>();
   for (const order of orders) {
-    const linked = new Map(order.ingredientProducts.map(item => [item.key, item.product]));
+    const linked = new Map(order.ingredientProducts.map(item => [shoppingAssignmentKey(item.key), item.product]));
     for (const line of order.shoppingPlan ?? []) {
-      if (line.need && line.product && !line.skipped) linked.set(ingredientKey({ name: line.label, unit: line.need.unit }), line.product);
+      if (line.need && line.product && !line.skipped) linked.set(shoppingIngredientKey({ name: line.label, unit: line.need.unit }), line.product);
     }
-    for (const ingredient of ingredientsFor(order.meals)) {
-      const key = ingredientKey(ingredient);
+    for (const ingredient of shoppingIngredientsFor(order.meals)) {
+      const key = shoppingIngredientKey(ingredient);
       const product = linked.get(key);
       if (!product?.id.startsWith("auchan-") || !compatibleIngredient(ingredient.name, product.name)) continue;
       const rate = sampleRate({ product, unit: ingredient.unit });
@@ -57,8 +58,8 @@ export function menuPriceEstimator(orders: Order[]) {
   return (order: Order) => {
     let catalogueItems = 0;
     let cents = 0;
-    for (const ingredient of ingredientsFor(order.meals)) {
-      const rates = [...(samples.get(ingredientKey(ingredient))?.values() ?? [])].sort((a, b) => a - b);
+    for (const ingredient of shoppingIngredientsFor(order.meals)) {
+      const rates = [...(samples.get(shoppingIngredientKey(ingredient))?.values() ?? [])].sort((a, b) => a - b);
       let rate = indicativeRate(ingredient);
       if (rates.length) {
         const middle = Math.floor(rates.length / 2);

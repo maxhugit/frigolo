@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { db } from "@/lib/database";
-import { basketSchema, emptyBasket, ingredientKey, ingredientsFor, mondayInParis, mondaySchema, shoppingEditsSchema, type Order, type Basket, type ShoppingLine } from "@/lib/domain";
+import { basketSchema, emptyBasket, mondayInParis, mondaySchema, shoppingEditsSchema, type Order, type Basket, type ShoppingLine } from "@/lib/domain";
 import { auchanConfig, AuchanVerificationError, searchAuchan } from "@/lib/auchan";
 import { clearAuchanCart, transmitAuchan } from "@/lib/auchan-cart";
 import { beginTransfer, endTransfer, pendingTransfer, recordTransfer, transferIsActive } from "@/lib/order-transfer-state";
-import { makeShoppingPlan, selectPackage } from "@/lib/shopping-plan";
+import { consolidateShoppingPlan, makeShoppingPlan, selectPackage } from "@/lib/shopping-plan";
+import { shoppingAssignmentKey, shoppingIngredientKey, shoppingIngredientsFor } from "@/lib/shopping-ingredients";
 import { offerCheckLifetime, readOfferChecks, recordOfferChecks, reviewShoppingOffers, verifyShoppingOffers } from "@/lib/order-catalogue";
 import { withOfferPresentation } from "@/lib/pack-contents";
 import { rememberPurchasedIngredients, suggestHabitualIngredient } from "@/lib/ingredient-preferences";
@@ -36,8 +37,8 @@ function error(message: string, status = 400) {
 }
 
 function eligible(basket: Basket) {
-  const keys = new Set(ingredientsFor(basket.meals).map(ingredientKey));
-  return basket.ingredientProducts.filter(item => keys.has(item.key));
+  const keys = new Set(shoppingIngredientsFor(basket.meals).map(shoppingIngredientKey));
+  return basket.ingredientProducts.filter(item => keys.has(shoppingAssignmentKey(item.key)));
 }
 
 function compareOrderWeeks(a: Order, b: Order) {
@@ -169,7 +170,10 @@ export async function POST(request: Request) {
       }, { clearTransfer: transferred });
     }
     if (action === "prepare") {
-      return write(week, revision, { ...basket, validated: true, shoppingPlan: basket.shoppingPlan ?? makeShoppingPlan(basket) });
+      const plan = basket.shoppingPlan;
+      const shoppingPlan = plan ? consolidateShoppingPlan(plan) : makeShoppingPlan(basket);
+      if (shoppingPlan === plan && basket.validated) return Response.json({ week, basket, revision }, { headers });
+      return write(week, revision, { ...basket, validated: true, shoppingPlan });
     }
     if (action === "purchase") {
       if (!channel || transferIsActive(week)) return error("L’envoi est en cours ou le lieu de l’achat manque.", 409);

@@ -5,7 +5,8 @@ import { ArrowDownToLine, ArrowLeft, ArrowRight, BookOpen, CalendarDays, Check, 
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { equivalentSearch, isDifferentOffer } from "@/lib/alternative-products";
 import type { AuchanVerification, CatalogueResult, ProductListing } from "@/lib/catalogue";
-import { basketClosure, euro, ingredientKey, ingredientsFor, quantity, relativeWeekLabel, shiftWeek, weekLabel, type Meal, type Order, type OrderOfferCheck, type OrderOfferProposal, type OrderOfferReview, type OrderOfferStatus, type Product, type ShoppingLine, type Versioned } from "@/lib/domain";
+import { basketClosure, euro, quantity, relativeWeekLabel, shiftWeek, weekLabel, type Meal, type Order, type OrderOfferCheck, type OrderOfferProposal, type OrderOfferReview, type OrderOfferStatus, type Product, type ShoppingLine, type Versioned } from "@/lib/domain";
+import { shoppingIngredientKey, shoppingIngredientsFor } from "@/lib/shopping-ingredients";
 
 import { makeShoppingPlan, packageCount, packageSize, remaining } from "@/lib/shopping-plan";
 import { aisleFor, groupShoppingLines, shoppingAisles, type ShoppingAisle } from "@/lib/shopping-aisles";
@@ -41,6 +42,13 @@ const checksKey = "frigolo:liste-de-courses:";
 const purchaseDate = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeZone: "Europe/Paris" });
 const count = (amount: number, label: string, plural = label + "s") => amount + " " + (amount === 1 ? label : plural);
 const matches = (response: Response) => response.type === "opaqueredirect" || response.status === 401 || response.status === 403;
+
+function sameShoppingSelection(previous: ShoppingLine | undefined, line: ShoppingLine) {
+  return previous && previous.skipped === line.skipped && (previous.stock ?? 0) === (line.stock ?? 0) &&
+    previous.need?.quantity === line.need?.quantity && previous.need?.unit === line.need?.unit &&
+    previous.product?.id === line.product?.id && previous.product?.units === line.product?.units &&
+    previous.product?.auchanOffer?.offerId === line.product?.auchanOffer?.offerId;
+}
 
 function estimate(order: Order) {
   const list = order.shoppingPlan?.filter(line => !line.skipped);
@@ -105,9 +113,9 @@ function LinePicker({ line, meals, mealImages, status, sessionVersion, choose, o
   const search = useMemo(() => equivalentSearch(line.label, line.product, !!line.need), [line]);
   const [text, setText] = useState(search.query);
   const [recipesOpen, setRecipesOpen] = useState(false);
-  const key = line.need ? ingredientKey({ name: line.label, unit: line.need.unit }) : null;
+  const key = line.need ? shoppingIngredientKey({ name: line.label, unit: line.need.unit }) : null;
   const relatedMeals = key ? meals.flatMap(meal => {
-    const ingredient = ingredientsFor([meal]).find(item => ingredientKey(item) === key);
+    const ingredient = shoppingIngredientsFor([meal]).find(item => shoppingIngredientKey(item) === key);
     return ingredient ? [{ meal, ingredient }] : [];
   }) : [];
   const [results, setResults] = useState<ProductListing[]>([]);
@@ -479,11 +487,11 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
 
   function update(order: Order, value: Versioned): Order {
     const old = new Map(order.shoppingPlan?.map(line => [line.key, line]));
-    const offerChecks = { ...order.offerChecks };
+    const offerChecks: NonNullable<Order["offerChecks"]> = {};
     const shoppingPlan = value.basket.shoppingPlan?.map(line => {
       const previous = old.get(line.key);
-      if (previous?.product?.id !== line.product?.id ||
-          previous?.product?.auchanOffer?.offerId !== line.product?.auchanOffer?.offerId) delete offerChecks[line.key];
+      const check = order.offerChecks?.[line.key];
+      if (check && sameShoppingSelection(previous, line)) offerChecks[line.key] = check;
       return line.product ? { ...line, product: withOfferPresentation(line.product, previous?.product) } : line;
     });
     const next = { ...order, revision: value.revision, shoppingPlan, offerChecks,
@@ -502,14 +510,25 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
     finally { running.current = false; setProgress(""); setPending(false); }
   }
 
+  async function prepareShoppingPlan(order: Order) {
+    const value = await request(order, "prepare");
+    if (!value) return null;
+    if (value.revision === order.revision) return order;
+    const prepared = update(order, value);
+    if (order.shoppingPlan && checks.length) {
+      const previous = new Map(order.shoppingPlan.map(line => [line.key, line]));
+      const kept = prepared.shoppingPlan?.filter(line => checks.includes(line.key) && sameShoppingSelection(previous.get(line.key), line))
+        .map(line => line.key) ?? [];
+      setChecks(kept);
+      try { localStorage.setItem(checksKey + order.id, JSON.stringify(kept)); } catch {}
+    }
+    return prepared;
+  }
+
   function prepare() {
     void run(async initial => {
-      let order = initial;
-      if (!order.shoppingPlan) {
-        const created = await request(order, "prepare");
-        if (!created) return;
-        order = update(order, created);
-      }
+      let order = await prepareShoppingPlan(initial);
+      if (!order) return;
       const keys = order.shoppingPlan?.filter(line => line.need && !line.product && !line.skipped).map(line => line.key) ?? [];
       for (let index = 0; index < keys.length; index += 3) {
         setProgress(`Recherche des formats Auchan… ${index}/${keys.length}`);
@@ -532,7 +551,12 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
     });
   }
 
-  async function verify(order: Order, compare = false) {
+  async function verify(initial: Order, compare = false) {
+    const order = compare ? await prepareShoppingPlan(initial) : initial;
+    if (!order) return false;
+    const grouped = (initial.shoppingPlan?.length ?? 0) - (order.shoppingPlan?.length ?? 0);
+    const groupingNotice = grouped > 0 ? `${count(grouped, "doublon regroupé", "doublons regroupés")}.` : "";
+    if (groupingNotice) setNotice(groupingNotice);
     const lines = order.shoppingPlan?.filter(line => !line.skipped) ?? [];
     const offerChecks = { ...order.offerChecks };
     const products = new Map<string, Product>();
@@ -560,8 +584,11 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
       });
       const incomplete = Object.values(reviews).some(review => review.incomplete);
       if (entries.length && order.revision) setReport({ id: order.id, revision: order.revision, entries, incomplete });
-      else if (incomplete) setNotice("Certaines offres ou alternatives n’ont pas pu être vérifiées.");
-      else setNotice(unresolved ? "Aucun nouveau changement. Les lignes signalées restent à compléter." : "Aucun changement chez Auchan.");
+      else {
+        const result = incomplete ? "Certaines offres ou alternatives n’ont pas pu être vérifiées."
+          : unresolved ? "Aucun nouveau changement. Les lignes signalées restent à compléter." : "Aucun changement chez Auchan.";
+        setNotice([groupingNotice, result].filter(Boolean).join(" "));
+      }
       return !unresolved;
     }
     if (unresolved) {
@@ -612,9 +639,11 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
   function send(confirmation?: string) {
     setGuard(null);
     setClearCartOpen(false);
-    void run(async order => {
+    void run(async initial => {
       try {
-        if (!confirmation && !order.transferPending && !await verify(order)) return;
+        const fresh = !confirmation && !initial.transferPending;
+        const order = fresh ? await prepareShoppingPlan(initial) : initial;
+        if (!order || fresh && !await verify(order)) return;
         const value = await request(order, "send", { confirmation });
         if (value) {
           update(order, value);

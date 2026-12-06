@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { db } from "@/lib/database";
-import { basketClosure, basketSchema, emptyBasket, ingredientKey, ingredientsFor, mondayInParis, mondaySchema, type Versioned } from "@/lib/domain";
+import { basketClosure, basketSchema, emptyBasket, mondayInParis, mondaySchema, type Versioned } from "@/lib/domain";
 import { readyMealImages } from "@/lib/recipe-images";
+import { shoppingAssignmentKey, shoppingIngredientKey, shoppingIngredientsFor } from "@/lib/shopping-ingredients";
 import { pendingTransfer, transferIsActive } from "@/lib/order-transfer-state";
 
 export const runtime = "nodejs";
@@ -38,9 +39,9 @@ export async function PUT(request: Request) {
   if (basket.validated && !basket.meals.length && !basket.products.length) {
     return Response.json({ error: "Le panier est vide." }, { status: 400 });
   }
-  const previousQuantities = new Map(ingredientsFor(previous.basket.meals).map(item => [ingredientKey(item), item.quantity]));
-  const kept = new Set(ingredientsFor(basket.meals).filter(item => previousQuantities.get(ingredientKey(item)) === item.quantity)
-    .map(ingredientKey));
+  const previousQuantities = new Map(shoppingIngredientsFor(previous.basket.meals).map(item => [shoppingIngredientKey(item), item.quantity]));
+  const kept = new Set(shoppingIngredientsFor(basket.meals).filter(item => previousQuantities.get(shoppingIngredientKey(item)) === item.quantity)
+    .map(shoppingIngredientKey));
   const unchanged = JSON.stringify(previous.basket.meals) === JSON.stringify(basket.meals) &&
     JSON.stringify(previous.basket.products) === JSON.stringify(basket.products);
   const closure = basketClosure(week, mondayInParis(), previous.basket.purchases.length > 0);
@@ -56,7 +57,7 @@ export async function PUT(request: Request) {
   const next = {
     ...basket,
     purchases,
-    ingredientProducts: previous.basket.ingredientProducts.filter(item => kept.has(item.key)),
+    ingredientProducts: previous.basket.ingredientProducts.filter(item => kept.has(shoppingAssignmentKey(item.key))),
     shoppingPlan: previous.basket.shoppingPlan,
     auchanSentAt: previous.basket.auchanSentAt,
     auchanReopened: previous.basket.auchanReopened,
