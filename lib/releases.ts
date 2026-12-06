@@ -1,5 +1,10 @@
 export const releases = [
   {
+    version: "0.3.3",
+    date: "6 décembre 2026",
+    changes: ["Prix au kilo ou au litre sous le prix du produit choisi et de ses équivalents dans la commande."],
+  },
+  {
     version: "0.3.2",
     date: "6 décembre 2026",
     changes: ["Le bouton Panier est masqué dans l’onglet Commande."],

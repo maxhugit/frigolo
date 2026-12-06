@@ -50,6 +50,19 @@ function ProductThumbnail({ product }: { product?: Product | null }) {
   </span>;
 }
 
+function OrderProductPrice({ product }: { product: Pick<Product, "cents" | "format"> }) {
+  const { cents, format } = product;
+  const mass = packageSize(format, "g");
+  const volume = mass === null ? packageSize(format, "ml") : null;
+  const size = mass ?? volume;
+  return <span className="order-picker-price">
+    {cents === null ? <span className="muted small">Prix non renseigné</span> : <strong>{euro(cents)}</strong>}
+    {cents !== null && size !== null && <span className="order-picker-unit-price muted small">
+      {euro(cents * 1000 / size)} / {mass !== null ? "kg" : "L"}
+    </span>}
+  </span>;
+}
+
 function LinePicker({ line, status, sessionVersion, choose, onVerification, onLogin }: {
   status?: OrderOfferStatus;
   line: ShoppingLine; sessionVersion: number; choose: (changes: Pick<ShoppingLine, "product" | "stock" | "skipped">) => void;
@@ -115,6 +128,7 @@ function LinePicker({ line, status, sessionVersion, choose, onVerification, onLo
         {selectedSize && line.need && validUnits && <p className="muted small">Quantité couverte · {ingredientAmount(selectedSize * selectedUnits, line.need.unit)}</p>}
         {currentLabel && <p className="order-offer-issue small">{currentLabel}</p>}
       </div>
+      <OrderProductPrice product={line.product} />
     </div>}
     {line.need && <label>Déjà en stock ({line.need.unit})<input type="number" min={0} max={line.need.quantity}
       step="any" value={stock} onChange={event => setStock(event.target.value)} /></label>}
@@ -140,7 +154,7 @@ function LinePicker({ line, status, sessionVersion, choose, onVerification, onLo
         onClick={() => choose({ product: { ...product, units: packs }, stock: line.need ? stockAmount : undefined, skipped: false })}>
         <ProductThumbnail key={product.image} product={product} />
         <span>{packs} × {product.name} · {product.format}{product.auchanShipping ? " · Expédition séparée" : ""}</span>
-        <strong>{product.cents === null ? "Prix non renseigné" : euro(product.cents)}</strong>
+        <OrderProductPrice product={product} />
       </button>;
     })}
     {nextPage && <button className="button" onClick={() => setPage(nextPage)}>Charger plus de produits</button>}

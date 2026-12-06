@@ -215,17 +215,20 @@ dialog::backdrop{background:#192944a0}
 .order-issues,.order-offer-issue{color:#7b5103}
 .order-issues{background:#fff3d8;border-color:#edd398;font-size:.86rem}
 .order-picker-summary{padding:9px 10px;background:var(--soft);border-radius:8px}
-.order-picker-product{display:flex;gap:9px;align-items:center}
+.order-picker-product,.order-picker .order-product-choice{display:grid;grid-template-columns:auto minmax(0,1fr) max-content;gap:8px;align-items:center}
+.order-picker-product>div,.order-picker .order-product-choice>span:nth-child(2){min-width:0;overflow-wrap:anywhere}
+.order-picker-price{display:grid;gap:2px;justify-items:end;text-align:right;font-variant-numeric:tabular-nums;line-height:1.25}
+.order-picker-price>strong,.order-picker-unit-price{white-space:nowrap}
+.order-picker-price>span:not(.order-picker-unit-price){max-width:9ch}
+.order-picker-unit-price{font-weight:400}
 .order-picker-quantity{display:flex;align-items:center;gap:8px}
 .order-picker-quantity input{width:76px;text-align:center}
-.order-picker .order-product-choice>span:nth-child(2){min-width:0;overflow-wrap:anywhere}
 .order-check{display:flex;align-items:center;gap:9px;width:100%;min-height:40px;cursor:pointer}
 .order-check span{flex:1}
 .order-check input{flex-shrink:0}
 .order-check strong{max-width:45%;overflow-wrap:anywhere;white-space:normal;text-align:right}
 .order-check:has(input:checked) span{text-decoration:line-through;color:var(--muted)}
 .order-product-choice{justify-content:space-between;text-align:left}
-.order-product-choice strong{white-space:nowrap}
 @media(max-width:920px),(max-width:1100px) and (pointer:coarse){.order-sources{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:720px){
   .orders-layout{grid-template-columns:minmax(0,1fr);gap:0}
