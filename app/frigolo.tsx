@@ -465,7 +465,7 @@ export function Frigolo({ thisWeek, initialWeek, initialTab }: { thisWeek: strin
       <div className="header-controls">
         {page !== "Commande" && <div className="week-controls">
           <button className="icon-button" disabled={pending || week <= currentWeek} aria-label="Semaine précédente" onClick={() => changeWeek(shiftWeek(week, -7))}><ChevronLeft size={17} /></button>
-          <button type="button" className="week-display" aria-label="Revenir à cette semaine"
+          <button type="button" className="week-display" aria-label="Revenir à cette semaine" title="Revenir à cette semaine"
             disabled={pending || week === currentWeek} onClick={() => changeWeek(currentWeek)}>
             <CalendarDays size={16} />
             <span className="week-period" aria-live="polite">
@@ -481,7 +481,6 @@ export function Frigolo({ thisWeek, initialWeek, initialTab }: { thisWeek: strin
     <nav className="nav" aria-label="Sections"><div className="nav-inner">
       {([["Menus", BookOpen], ["Produits", Search], ["Commande", ShoppingBag], ["À cuisiner", Utensils]] as const).map(([name, Icon]) =>
         <button key={name} aria-current={page === name ? "page" : undefined} onClick={() => navigate(name)}><Icon size={17} />{name}</button>)}
-      {page !== "Commande" && <button className="today" disabled={pending || week === currentWeek} onClick={() => changeWeek(currentWeek)}>Cette semaine</button>}
     </div></nav>
 
     <main className={page === "Commande" ? "layout orders-page" : "layout"}>
