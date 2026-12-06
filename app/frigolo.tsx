@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, BookOpen, CalendarDays, Check, ChevronLeft, ChevronRight, Gauge, Leaf, ListFilter, Lock, Moon, Plus, Search, Settings, ShoppingBag, ShoppingBasket, Sparkles, Star, Sun, Utensils, X } from "lucide-react";
+import { ArrowRight, BookOpen, CalendarDays, Check, ChevronLeft, ChevronRight, Gauge, Leaf, ListFilter, Lock, Moon, Plus, Search, Settings, ShoppingBag, ShoppingBasket, Sparkles, Star, Sun, Utensils } from "lucide-react";
 import { z } from "zod";
 import { compareProducts, productSorts, sampleProducts, type AuchanVerification, type CatalogueResult, type ProductListing, type ProductSort } from "@/lib/catalogue";
 import { automaticMenuWeeks, basketClosure, cookingMethods, emptyBasket, euro, lowCalorieLimit, maxCustomMenusPerRequest, maxMenuInstructionsLength, mealCategories, mealSchema, mondayInParis, mondaySchema, moments, productIdentity, productSearchText, recipeCategory, recipeCooking, recipeMoment, recipeSchema, relativeWeekLabel, sameProduct, shiftWeek, suggestionSchema, weeklyMenuCount, weekLabel, type Basket, type CookingMethod, type Meal, type MealCategory, type Moment, type Product, type Recipe, type ShoppingHistory, type Suggestion, type Versioned } from "@/lib/domain";
@@ -11,11 +11,14 @@ import { automaticMenuWeeks, basketClosure, cookingMethods, emptyBasket, euro, l
 import { Commandes, type OrderBasketSelection } from "./commandes";
 import { BasketRow } from "./basket-row";
 import { CookingPlanner } from "./cooking-planner";
+import { Modal } from "./modal";
+import { RecipePersonalization } from "./recipe-personalization";
 import { RecipeDetails } from "./recipe-details";
 import { frigoloTabs, type FrigoloTab } from "@/lib/navigation";
 import { releases } from "@/lib/releases";
 import { themeStorageKey } from "@/lib/theme";
-type RecipeDetail = Omit<Meal, "id"> & { id?: string };
+import { sameRecipe } from "@/lib/recipe-personalization";
+type RecipeDetail = Pick<Meal, "moment" | "portions"> & { recipe: Suggestion; week: string };
 const defaultPortions = 4;
 const mealDraftKey = "frigolo-meal-draft";
 const mealDraftSchema = z.object({ week: mondaySchema, meal: mealSchema, editing: z.boolean().optional() });
@@ -43,23 +46,6 @@ function toggleTheme() {
   const theme = root.dataset.theme === "dark" ? "light" : "dark";
   root.dataset.theme = theme;
   try { localStorage.setItem(themeStorageKey, theme); } catch {}
-}
-
-function Modal({ title, children, onClose, className }: {
-  title: string; children: ReactNode; onClose: () => void; className?: string;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => { dialog.current?.showModal(); }, []);
-  return <dialog ref={dialog} className={className} aria-label={title} onCancel={event => {
-    event.preventDefault();
-    onClose();
-  }}>
-    <div className="dialog-heading">
-      <h2>{title}</h2>
-      <button className="icon-button" aria-label="Fermer" onClick={onClose}><X size={20} /></button>
-    </div>
-    {children}
-  </dialog>;
 }
 
 function BasketPanel({ basket, week, pending, images, editMeal, editProduct, remove, navigate, error }: {
@@ -142,6 +128,7 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
   const [basketTarget, setBasketTarget] = useState<string | null>(null);
   const [orderWeek, setOrderWeek] = useState<string | null>(null);
   const [recipeDetail, setRecipeDetail] = useState<RecipeDetail | null>(null);
+  const [personalizing, setPersonalizing] = useState(false);
   const [mealEditor, setMealEditor] = useState<{ week: string; meal: Meal; editing: boolean } | null>(null);
   const [productEditor, setProductEditor] = useState<{ week: string; product: Product; units: string } | null>(null);
   const [notice, setNotice] = useState("");
@@ -505,6 +492,18 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
     setError("");
     setMealEditor({ week, editing: false, meal: { id: crypto.randomUUID(), recipe: recipeSchema.parse(recipe), moment: recipeMoment(recipe), portions: defaultPortions } });
   }
+  function showPersonalizedRecipe(recipe: Suggestion) {
+    if (!recipeDetail) return;
+    const target = recipeDetail.week;
+    setWeeklyMenus(previous => {
+      if (previous?.week !== target || [...previous.recipes, ...previous.customRecipes].some(item => sameRecipe(item, recipe))) return previous;
+      return { ...previous, customRecipes: [recipe, ...previous.customRecipes] };
+    });
+    setRecipeDetail({ ...recipeDetail, recipe, moment: recipeMoment(recipe) });
+    setPersonalizing(false);
+    setPhotoReload(value => value + 1);
+    setNotice("Variante enregistrée dans les menus de la semaine.");
+  }
   function editMeal(target: string, meal: Meal) {
     setError("");
     setMealEditor({ week: target, meal, editing: true });
@@ -714,7 +713,7 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
               return <article className="surface card" key={recipe.title + i}>
               <button type="button" className="recipe-visual" aria-label={`Voir la recette de ${recipe.title}`}
                 aria-describedby={indicators.length ? `recipe-indicators-${i}` : undefined}
-                onClick={() => setRecipeDetail({ recipe, moment: recipeMoment(recipe), portions: defaultPortions })}>
+                onClick={() => setRecipeDetail({ recipe, week, moment: recipeMoment(recipe), portions: defaultPortions })}>
                 {photo ? <Image className="recipe-image" src={photo} width={600} height={400} alt="" unoptimized />
                   : <span className="recipe-fallback"><Utensils size={24} /> Voir la recette</span>}
                 {recipeCooking(recipe) === "Bosch Cookit" && <span className="cookit-badge" title="Bosch Cookit"><span className="cookit-robot" aria-hidden="true" /><span className="cookit-label">Cookit</span></span>}
@@ -724,7 +723,8 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
                   </span>)}
                 </span>}
               </button>
-              <div className="card-content"><span className="tag">{recipeCategory(recipe)}</span><h2>{recipe.title}</h2>
+              <div className="card-content"><div className="menu-tags"><span className="tag">{recipeCategory(recipe)}</span>
+                {recipe.personalized && <span className="tag recipe-personalized-tag">Personnalisé</span>}</div><h2>{recipe.title}</h2>
                 <p className="muted small">{recipe.calories === null ? "Calories non renseignées" : `${recipe.calories} kcal / portion`} · {recipe.minutes} min</p>
                 <button type="button" className={`button soft full${bought || added ? " recipe-added" : ""}`}
                   disabled={Boolean(bought) || added || busy || sourceBasketLocked} onClick={() => selectRecipe(recipe)}
@@ -878,11 +878,23 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
       </div>
     </Modal>}
 
-    {recipeDetail && <Modal title={recipeDetail.recipe.title} onClose={() => setRecipeDetail(null)}>
-      <div className="recipe-detail">
+    {recipeDetail && <Modal title={recipeDetail.recipe.title} className="recipe-menu-dialog" onClose={() => setRecipeDetail(null)}>
+      <div className="recipe-detail recipe-menu-scroll">
+        {recipeDetail.recipe.personalized && recipeDetail.recipe.image && (
+          recipeDetail.week === week && readyImages.has(recipeDetail.recipe.image)
+            ? <Image className="recipe-menu-photo" src={recipeDetail.recipe.image} width={600} height={400} alt="" unoptimized />
+            : <p className="muted small" role="status">Nouvelle photo en cours de génération.</p>)}
         <RecipeDetails meal={recipeDetail} />
       </div>
+      <footer className="recipe-menu-actions">
+        <button type="button" className="button primary" aria-haspopup="dialog" onClick={() => setPersonalizing(true)}>
+          <Sparkles size={17} aria-hidden="true" /> Personnaliser
+        </button>
+      </footer>
     </Modal>}
+    {recipeDetail && personalizing && <RecipePersonalization original={recipeDetail.recipe} portions={recipeDetail.portions}
+      week={recipeDetail.week} closed={basketClosure(recipeDetail.week, currentWeek, recipeDetail.week === week && basket.purchases.length > 0)}
+      onClose={() => setPersonalizing(false)} onSaved={showPersonalizedRecipe} />}
     {cartOpen && !sourceBasketLocked && <Modal title="Panier de la semaine" className="cart-dialog" onClose={() => setCartOpen(false)}>
       {stored ? panel : <p className="muted" role="status">{error || "Chargement du panier…"}</p>}
     </Modal>}

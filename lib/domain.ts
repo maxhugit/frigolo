@@ -32,7 +32,8 @@ export const recipeSchema = z.object({
   cooking: z.enum([...cookingMethods, ...unavailableCookingMethods]).optional(),
 });
 export type Recipe = z.infer<typeof recipeSchema>;
-export const suggestionSchema = recipeSchema.extend({ image: z.string().optional() });
+export const customRecipeSchema = recipeSchema.extend({ personalized: z.boolean().optional() });
+export const suggestionSchema = customRecipeSchema.extend({ image: z.string().optional() });
 export type Suggestion = z.infer<typeof suggestionSchema>;
 
 export function recipeCategory(recipe: Recipe): MealCategory {

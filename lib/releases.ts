@@ -1,5 +1,10 @@
 export const releases = [
   {
+    version: "0.3.21",
+    date: "7 décembre 2026",
+    changes: ["Personnalisation d’un menu par conversation, aperçu de la recette adaptée et génération d’une photo pour la variante enregistrée."],
+  },
+  {
     version: "0.3.20",
     date: "7 décembre 2026",
     changes: ["Les ingrédients équivalents sont regroupés et leurs quantités additionnées à la préparation de la liste de courses et lors de la vérification."],
