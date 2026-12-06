@@ -91,6 +91,15 @@ export function productKey(product: Pick<Product, "name" | "format">) {
   return JSON.stringify([normalize(product.name), normalize(product.format)]);
 }
 
+export function productIdentity(product: Product) {
+  return product.id.startsWith("carrefour-") ? product.id : productKey(product);
+}
+
+export function sameProduct(a: Product, b: Product) {
+  return a.id.startsWith("carrefour-") && b.id.startsWith("carrefour-")
+    ? a.id === b.id : productKey(a) === productKey(b);
+}
+
 export function productSearchText(text: string) {
   return text.toLocaleLowerCase("fr").normalize("NFD").replace(/\p{M}/gu, "");
 }

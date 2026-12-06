@@ -4,12 +4,11 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import Image from "next/image";
 import { ArrowDownToLine, ArrowRight, BookOpen, CalendarDays, Check, ChevronLeft, ChevronRight, Plus, Search, ShoppingBag, ShoppingBasket, Sparkles, Star, Utensils, X } from "lucide-react";
 import { z } from "zod";
-import { sampleProducts } from "@/lib/catalogue";
-import { cookingMethods, emptyBasket, euro, ingredientsFor, mealCategories, mealSchema, mondayInParis, mondaySchema, moments, productKey, productSearchText, quantity, recipeCategory, recipeCooking, recipeSchema, relativeWeekLabel, shiftWeek, suggestionSchema, weeklyMenuCount, weekLabel, type Basket, type CookingMethod, type Meal, type MealCategory, type Moment, type Product, type ShoppingHistory, type Suggestion, type Versioned } from "@/lib/domain";
+import { sampleProducts, type CatalogueResult, type ProductListing } from "@/lib/catalogue";
+import { cookingMethods, emptyBasket, euro, ingredientsFor, mealCategories, mealSchema, mondayInParis, mondaySchema, moments, productIdentity, productSearchText, quantity, recipeCategory, recipeCooking, recipeSchema, relativeWeekLabel, sameProduct, shiftWeek, suggestionSchema, weeklyMenuCount, weekLabel, type Basket, type CookingMethod, type Meal, type MealCategory, type Moment, type Product, type ShoppingHistory, type Suggestion, type Versioned } from "@/lib/domain";
 
 type PageName = "Menus" | "Produits" | "Commande" | "À cuisiner";
 type RecipeDetail = Omit<Meal, "id"> & { id?: string };
-type ProductListing = Product & { image?: string; unitPrice?: string };
 const defaultPortions = 4;
 const mealDraftKey = "frigolo-meal-draft";
 const mealDraftSchema = z.object({ week: mondaySchema, meal: mealSchema });
@@ -79,11 +78,14 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
   const [time, setTime] = useState("");
   const [vegetarian, setVegetarian] = useState(false);
   const [search, setSearch] = useState("");
+  const [catalogue, setCatalogue] = useState<CatalogueResult | null>(null);
+  const [catalogueBusy, setCatalogueBusy] = useState(false);
+  const [catalogueError, setCatalogueError] = useState("");
+  const [catalogueRetry, setCatalogueRetry] = useState(0);
   const [shopping, setShopping] = useState<ShoppingHistory | null>(null);
   const [shoppingError, setShoppingError] = useState("");
   const [shoppingBusy, setShoppingBusy] = useState(false);
   const [shoppingRetry, setShoppingRetry] = useState(0);
-  const [imported, setImported] = useState<Suggestion[]>([]);
   const [generated, setGenerated] = useState<Record<string, Suggestion[]>>({});
   const [weeklyMenus, setWeeklyMenus] = useState<{ week: string; recipes: Suggestion[]; enabled: boolean; readyImages: string[] } | null>(null);
   const [photoReload, setPhotoReload] = useState(0);
@@ -91,8 +93,7 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
   const [exclusions, setExclusions] = useState("");
   const [generating, setGenerating] = useState(false);
   const [generationError, setGenerationError] = useState("");
-  const [importText, setImportText] = useState("");
-  const [dialog, setDialog] = useState<"import" | "product" | "generate" | null>(null);
+  const [dialog, setDialog] = useState<"product" | "generate" | null>(null);
   const [formError, setFormError] = useState("");
   const [mobileCart, setMobileCart] = useState(false);
   const [recipeDetail, setRecipeDetail] = useState<RecipeDetail | null>(null);
@@ -186,6 +187,32 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
     return () => controller.abort();
   }, [page, shoppingRetry]);
 
+  useEffect(() => {
+    if (page !== "Produits") return;
+    const controller = new AbortController();
+    setCatalogueBusy(true); setCatalogueError("");
+    const timer = setTimeout(async () => {
+      try {
+        const response = await fetch(`/api/catalogue?q=${encodeURIComponent(search.trim())}`, {
+          cache: "no-store", signal: controller.signal, redirect: "manual",
+        });
+        if (requiresLogin(response)) {
+          setLoginRequired(true);
+          setError("Ta session Frigolo a expiré. Reconnecte-toi pour chercher des produits.");
+          return;
+        }
+        if (!response.ok) throw Error();
+        const result = await response.json() as CatalogueResult;
+        if (!controller.signal.aborted) setCatalogue(result);
+      } catch {
+        if (!controller.signal.aborted) setCatalogueError("Le catalogue Carrefour est indisponible.");
+      } finally {
+        if (!controller.signal.aborted) setCatalogueBusy(false);
+      }
+    }, search.trim() ? 350 : 0);
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [page, search, catalogueRetry]);
+
   const preparingWeek = week === currentWeek || week === shiftWeek(currentWeek, 7);
   useEffect(() => {
     const controller = new AbortController();
@@ -220,26 +247,34 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
   const count = basket.meals.length + basket.products.reduce((total, item) => total + item.units, 0);
   const ingredients = ingredientsFor(basket.meals);
   const toCook = basket.purchases.flatMap(purchase => purchase.meals.filter(meal => !meal.done).map(meal => ({ purchase, meal })));
-  const sampleTotal = basket.products.reduce((sum, product) => sum + (product.cents ?? 0) * product.units, 0);
+  const sampleTotal = basket.products.filter(product => !product.id.startsWith("carrefour-"))
+    .reduce((sum, product) => sum + (product.cents ?? 0) * product.units, 0);
+  const carrefourTotal = basket.products.filter(product => product.id.startsWith("carrefour-"))
+    .reduce((sum, product) => sum + (product.cents ?? 0) * product.units, 0);
   const weekly = weeklyMenus?.week === week ? weeklyMenus : null;
   const readyImages = new Set(weekly?.readyImages);
-  const visibleRecipes = [...(generated[week] ?? []), ...imported, ...(weekly?.recipes ?? [])].filter(recipe =>
+  const visibleRecipes = [...(generated[week] ?? []), ...(weekly?.recipes ?? [])].filter(recipe =>
     (category === "Tous" || category === recipeCategory(recipe)) &&
     (!cooking || cooking === recipeCooking(recipe)) &&
     (!calories || recipe.calories !== null && recipe.calories <= Number(calories)) &&
     (!time || recipe.minutes <= Number(time)) && (!vegetarian || recipe.vegetarian)
   );
   const query = productSearchText(search.trim()).split(/\s+/).filter(Boolean);
-  const favoriteKeys = new Set(shopping?.favorites.map(productKey));
-  const purchasedKeys = new Set(shopping?.purchased.map(productKey));
-  const catalog = new Map(sampleProducts.map(product => [productKey(product), { ...product, units: 1 }] as const));
-  const products = [...new Map<string, ProductListing>([
-    ...(shopping?.favorites ?? []), ...(shopping?.purchased ?? []), ...basket.products, ...catalog.values(),
-  ].map(item => [productKey(item), catalog.get(productKey(item)) ?? item])).values()].filter(product => {
+  const favoriteFor = (product: Product) => shopping?.favorites.find(item => sameProduct(item, product));
+  const wasPurchased = (product: Product) => shopping?.purchased.some(item => sameProduct(item, product));
+  const demo = catalogue?.source === "demo";
+  const liveSearch = catalogue?.source === "carrefour" && query.length > 0;
+  const savedProducts = [...(shopping?.purchased ?? []), ...(shopping?.favorites ?? []), ...basket.products]
+    .map(product => demo ? product : { ...product, cents: null });
+  const localProducts = [...new Map<string, ProductListing>([
+    ...savedProducts, ...(demo ? sampleProducts.map(product => ({ ...product, units: 1 })) : []),
+  ].map(item => [productIdentity(item), item] as const)).values()].filter(product => {
     const label = productSearchText(`${product.name} ${product.format}`);
     return query.every(word => label.includes(word));
-  }).sort((a, b) => Number(favoriteKeys.has(productKey(b))) - Number(favoriteKeys.has(productKey(a))) ||
-    Number(purchasedKeys.has(productKey(b))) - Number(purchasedKeys.has(productKey(a))));
+  });
+  const products = (liveSearch ? catalogueBusy || catalogueError ? [] : [...catalogue.products] : localProducts)
+    .sort((a, b) => Number(Boolean(favoriteFor(b))) - Number(Boolean(favoriteFor(a))) ||
+      Number(Boolean(wasPurchased(b))) - Number(Boolean(wasPurchased(a))));
 
   function navigate(next: PageName) { setPage(next); setMobileCart(false); }
   function reconnect() {
@@ -256,8 +291,9 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
     if (!shopping || shoppingBusy) return;
     setShoppingBusy(true); setShoppingError("");
     try {
+      const favorite = favoriteFor(product);
       const response = await fetch("/api/courses", { method: "PUT", redirect: "manual", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ product, favorite: !favoriteKeys.has(productKey(product)) }) });
+        body: JSON.stringify({ product: favorite ?? product, favorite: !favorite }) });
       if (requiresLogin(response)) {
         setLoginRequired(true);
         setError("Ta session Frigolo a expiré. Reconnecte-toi pour modifier tes favoris.");
@@ -321,7 +357,9 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
   function adjust(productId: string, delta: number, addition?: Product) {
     const previous = basket.products.find(item => item.id === productId);
     let list = basket.products;
-    if (previous) list = list.map(item => item.id === productId ? { ...item, units: item.units + delta } : item).filter(item => item.units > 0);
+    if (previous) list = list.map(item => item.id === productId ? {
+      ...(addition?.id.startsWith("carrefour-") ? addition : item), units: item.units + delta,
+    } : item).filter(item => item.units > 0);
     else if (addition) list = [...list, addition];
     void save({ ...basket, products: list, validated: false }, delta > 0 ? "Produit ajouté au panier." : "");
   }
@@ -352,16 +390,6 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
     } catch (reason) {
       setGenerationError(reason instanceof Error ? reason.message : "La génération a échoué.");
     } finally { setGenerating(false); }
-  }
-  function importRecipes(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    try {
-      const decoded: unknown = JSON.parse(importText);
-      const recipes = z.array(recipeSchema).min(1).max(20).parse(Array.isArray(decoded) ? decoded : [decoded]);
-      setImported(items => [...recipes, ...items]);
-      setCategory("Tous"); setCooking(""); setCalories(""); setTime(""); setVegetarian(false);
-      setDialog(null); setImportText(""); setNotice(`${recipes.length} recette(s) importée(s).`);
-    } catch { setFormError("Le JSON doit contenir une recette ou une liste de recettes au format indiqué."); }
   }
   async function manualProduct(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -439,7 +467,6 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
         {page === "Menus" && <>
           <div className="heading"><div><h1>Menus de la semaine</h1><p>Choisis les repas que tu veux préparer.</p></div>
             <div className="order-actions">
-              <button className="button" onClick={() => { setFormError(""); setDialog("import"); }}>Importer des recettes</button>
               <button className="button primary" onClick={() => { setGenerationError(""); setDialog("generate"); }}><Sparkles size={17} /> Générer des menus</button>
             </div></div>
           <div className="filters">
@@ -477,15 +504,21 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
         </>}
 
         {page === "Produits" && <>
-          <div className="heading"><div><h1>Produits</h1><p>Catalogue de démonstration</p></div>
+          <div className="heading"><div><h1>Produits</h1>
+            {demo && <p>Catalogue de démonstration</p>}
+            {catalogue?.source === "carrefour" && <p>{catalogue.store} · {catalogue.service === "LAD" ? "Livraison" : "Drive"}</p>}
+          </div>
           <button className="button" disabled={busy} onClick={() => { setFormError(""); setDialog("product"); }}><Plus size={17} /> Saisir un produit</button></div>
-          <label className="search"><Search size={20} /><span className="sr-only">Rechercher un produit</span><input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Lait, pommes, lessive…" /></label>
-          <p className="muted small results" aria-live="polite">{products.length} produit{products.length !== 1 ? "s" : ""}</p>
+          <label className="search"><Search size={20} /><span className="sr-only">Rechercher un produit</span><input type="search" maxLength={100} value={search} onChange={event => setSearch(event.target.value)} placeholder="Lait, pommes, lessive…" /></label>
+          {catalogueError && <p className="feedback error" role="alert">{catalogueError}
+            <button type="button" className="text-button" onClick={() => setCatalogueRetry(value => value + 1)}>Réessayer</button>
+          </p>}
+          <p className="muted small results" aria-live="polite">{catalogueBusy && !demo ? "Recherche en cours…" : `${products.length} produit${products.length !== 1 ? "s" : ""}`}</p>
           <div className="cards">
             {products.map(product => {
-              const isFavorite = favoriteKeys.has(productKey(product));
-              return <article className="surface card product-card" key={productKey(product)}>
-              {product.image ? <Image className="product-image" src={product.image} width={340} height={340} alt={product.name + " " + product.format} />
+              const isFavorite = Boolean(favoriteFor(product));
+              return <article className="surface card product-card" key={productIdentity(product)}>
+              {product.image ? <Image className="product-image" src={product.image} width={340} height={340} alt={product.name + " " + product.format} unoptimized={product.image.startsWith("https://")} />
                 : <div className="recipe-fallback"><ShoppingBasket size={26} /></div>}
               <button type="button" className="icon-button favorite-button" aria-pressed={isFavorite} disabled={!shopping || shoppingBusy}
                 aria-label={`Favori : ${product.name}, ${product.format}`} onClick={() => void toggleFavorite(product)}>
@@ -494,15 +527,17 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
               <div className="card-content"><h2>{product.name}</h2><p className="muted small">{product.format}</p>
                 <p className="product-price">{product.cents === null ? "Prix non renseigné" : euro(product.cents)} <span className="muted small">{product.unitPrice}</span></p>
                 <button className="button soft full" disabled={busy} aria-label={`Ajouter ${product.name}, ${product.format}`} onClick={() => {
-                  const key = productKey(product);
-                  const id = basket.products.find(item => productKey(item) === key)?.id ?? product.id;
+                  const id = basket.products.find(item => sameProduct(item, product))?.id ?? product.id;
                   adjust(id, 1, { ...product, units: 1 });
                 }}><Plus size={16} /> Ajouter</button>
               </div>
               </article>;
             })}
           </div>
-          {!products.length && <p className="empty">Aucun produit ne correspond à cette recherche.</p>}
+          {!products.length && !catalogueBusy && !catalogueError && <p className="empty">
+            {catalogue?.source === "carrefour" && search.trim().length < 2
+              ? "Saisis au moins deux caractères pour chercher chez Carrefour." : "Aucun produit ne correspond à cette recherche."}
+          </p>}
         </>}
 
         {page === "Commande" && <>
@@ -514,6 +549,7 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
             {basket.products.length > 0 && <><h3>Produits ajoutés</h3><ul>{basket.products.map(item =>
               <li key={item.id}><span>{item.name} · {item.format}</span><strong>× {item.units}</strong></li>)}</ul></>}
             {sampleTotal > 0 && <p className="muted small">Produits de démonstration {euro(sampleTotal)}. Ingrédients et livraison sans prix vérifié.</p>}
+            {carrefourTotal > 0 && <p className="muted small">Produits Carrefour · {euro(carrefourTotal)} aux prix relevés lors de l’ajout. Hors ingrédients et livraison.</p>}
           </div>
           <div className="surface order-box"><h2>{basket.validated ? "Panier validé" : "Validation de la semaine"}</h2>
             <p className="muted">Télécharge la liste après validation. Quand les courses sont faites, confirme l’achat pour retrouver les repas dans À cuisiner.</p>
@@ -566,7 +602,7 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
         <ul>{ingredientsFor([recipeDetail]).map(item => <li key={item.name + item.unit}>{quantity(item.quantity)} {item.unit} · {item.name}</li>)}</ul>
         <h3>Préparation</h3>
         {recipeDetail.recipe.steps?.length ? <ol>{recipeDetail.recipe.steps.map((step, index) => <li key={index}>{step}</li>)}</ol>
-          : <p>Aucune étape de préparation n’a été importée avec cette recette.</p>}
+          : <p>Cette recette ne contient pas d’étapes de préparation.</p>}
         {(() => {
           const mealId = recipeDetail.id;
           if (!mealId) return null;
@@ -596,14 +632,6 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
         {generationError && <p role="alert" className="error">{generationError}</p>}
         {generating && <p role="status">Codex prépare tes recettes…</p>}
         <button className="button primary full" disabled={generating}><Sparkles size={17} /> {generating ? "Génération en cours" : "Suggérer trois menus"}</button>
-      </form>
-    </Modal>}
-    {dialog === "import" && <Modal title="Importer des recettes" onClose={() => setDialog(null)}>
-      <form className="dialog-form" onSubmit={importRecipes}>
-        <label>Recettes au format JSON<textarea value={importText} onChange={event => setImportText(event.target.value)} rows={7} required maxLength={100000} /></label>
-        <details><summary>Format attendu</summary><p className="muted small">Champs requis : title, moment (Matin, Midi ou Soir), minutes, calories (nombre ou null), vegetarian (booléen) et ingredients (liste avec name, quantity et unit). Les unités acceptées sont g, ml et pièce. Le champ steps peut contenir la liste des étapes.</p></details>
-        {formError && <p role="alert" className="error">{formError}</p>}
-        <button className="button primary full">Importer</button>
       </form>
     </Modal>}
     {dialog === "product" && <Modal title="Ajouter un produit" onClose={() => { if (!pending) setDialog(null); }}>

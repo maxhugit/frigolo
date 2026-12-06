@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { db } from "@/lib/database";
-import { basketSchema, productKey, productSchema, type OrderHistoryEntry, type Product, type ShoppingHistory } from "@/lib/domain";
+import { basketSchema, productIdentity, productSchema, type OrderHistoryEntry, type Product, type ShoppingHistory } from "@/lib/domain";
 
 export const runtime = "nodejs";
 const headers = { "Cache-Control": "no-store" };
@@ -22,7 +22,7 @@ export function GET(request: Request) {
   const purchased = new Map<string, Product>();
   for (const order of orders) {
     for (const product of order.products) {
-      const key = productKey(product);
+      const key = productIdentity(product);
       if (!purchased.has(key)) purchased.set(key, product);
     }
   }
@@ -47,7 +47,7 @@ export async function PUT(request: Request) {
   const parsed = favoriteUpdate.safeParse(input);
   if (!parsed.success) return Response.json({ error: "Produit invalide." }, { status: 400, headers });
   const { product, favorite } = parsed.data;
-  const key = productKey(product);
+  const key = productIdentity(product);
   if (favorite) {
     db().prepare("INSERT INTO favorite_products (key, content) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET content = excluded.content")
       .run(key, JSON.stringify({ ...product, units: 1 }));

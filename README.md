@@ -25,7 +25,7 @@ npm run check
 - **Commande** · vérifie la liste consolidée, valide le panier, puis télécharge les courses. **Confirmer l’achat** ajoute son contenu à l’historique, accessible depuis cet onglet quelle que soit la semaine sélectionnée.
 - **À cuisiner** · ouvre une recette achetée pour voir les quantités et la préparation. Marque-la comme réalisée pour la retirer des repas à faire. Les produits achetés restent consultables pour la semaine sélectionnée.
 
-La page Menus accepte aussi des recettes JSON via **Importer des recettes**. Elle indique le format attendu. Les quantités du JSON sont exprimées pour une portion. Les recettes ajoutées au panier sont conservées dans SQLite.
+Les recettes ajoutées au panier sont conservées dans SQLite.
 
 ## Docker sur Unraid
 
@@ -35,7 +35,17 @@ Le fichier Compose écoute sur localhost par défaut. Pour servir la PWA via un 
 
 ## Intégrations
 
-Le catalogue produits et ses prix servent à la démonstration. Le flux réel Carrefour dépend d’un accès Agent Connect. La validation du panier est enregistrée localement.
+### Catalogue Carrefour
+
+Frigolo utilise la recherche en lecture seule de [Carrefour Agent Connect](https://www.carrefour.fr/services/carrefour-agent-connect). Une fois l’accès partenaire obtenu, configure ces variables côté serveur dans le conteneur :
+
+- `CARREFOUR_MCP_URL` · URL MCP HTTPS fournie par Carrefour.
+- `CARREFOUR_FACILITY_SERVICE_ID` · Identifiant du service pour le magasin ou le centre de livraison.
+- `CARREFOUR_SERVICE_TYPE` · `LAD` pour la livraison ou `DRIVE` pour le retrait.
+- `CARREFOUR_STORE_NAME` · Nom affiché avec les prix.
+- `CARREFOUR_MCP_TOKEN_FILE` · Chemin vers un secret monté en lecture seule, si Carrefour fournit un jeton Bearer pour cet accès.
+
+Le magasin et le service doivent correspondre à la zone de livraison ou au Drive sélectionné. Les favoris sont rapprochés par EAN pour les produits Carrefour, et par nom et format pour les anciens favoris. Sans accès configuré, les résultats du catalogue de démonstration sont identifiés comme tels. La validation du panier reste locale.
 
 ### Génération des menus avec Codex
 
