@@ -217,6 +217,7 @@ dialog::backdrop{background:var(--scrim)}
 .order-detail-bottom .order-actions{justify-content:flex-end;gap:7px}
 .order-plan-footer{display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:center;gap:6px 12px}
 .order-plan-buttons{display:flex;flex-wrap:nowrap;align-items:stretch;gap:6px}
+.order-secondary-actions{padding-top:7px}.order-secondary-actions .button{font-size:.84rem}
 .order-plan-buttons>.button{white-space:nowrap;font-size:.88rem;padding-inline:8px;gap:5px}
 .order-issues-count{display:none}
 .order-plan-buttons[data-has-issues] .order-action-long{display:none}

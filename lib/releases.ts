@@ -1,5 +1,11 @@
 export const releases = [
   {
+    version: "0.3.13",
+    date: "6 décembre 2026",
+    changes: ["Les commandes restent triées par semaine, de la plus récente à la plus ancienne, après confirmation d’un achat.",
+      "Les commandes non achetées peuvent être annulées en gardant leur contenu, ou reportées vers une semaine disponible."],
+  },
+  {
     version: "0.3.12",
     date: "6 décembre 2026",
     changes: ["Mode Courses plein écran avec des articles regroupés par rayon et les cases conservées au retour dans la commande.",

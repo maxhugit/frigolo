@@ -19,6 +19,10 @@ export function db() {
       CREATE TABLE IF NOT EXISTS baskets (
         week TEXT PRIMARY KEY, revision INTEGER NOT NULL, content TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS archived_orders (
+        id TEXT PRIMARY KEY, week TEXT NOT NULL, archived_at TEXT NOT NULL, postponed_to TEXT, content TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS archived_orders_by_week ON archived_orders (week);
       CREATE TABLE IF NOT EXISTS weekly_menus (
         week TEXT PRIMARY KEY, completed_batches INTEGER NOT NULL, content TEXT NOT NULL
       );

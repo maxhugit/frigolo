@@ -80,6 +80,7 @@ export const mealSchema = z.object({
   recipe: recipeSchema,
   moment: z.enum(moments),
   portions: z.number().int().min(1).max(20),
+  imageWeek: mondaySchema.optional(),
 });
 const ingredientProductsSchema = z.array(z.object({
   key: z.string().min(1).max(240), product: productSchema,
@@ -149,6 +150,7 @@ export type Order = {
   products: Product[];
   ingredientProducts: Basket["ingredientProducts"];
   shoppingPlan?: ShoppingLine[];
+  archive?: { at: string; postponedTo?: string };
   purchase?: { date: string; channel?: "auchan" | "store"; totalCents?: number | null };
   revision?: number;
   validated?: boolean;

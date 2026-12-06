@@ -1,11 +1,11 @@
 "use client";
 
 import Image from "next/image";
-import { ArrowDownToLine, ArrowLeft, ArrowRight, BookOpen, Check, ChevronRight, ListChecks, Minus, Plus, Search, Send, ShoppingBag, ShoppingBasket, Sparkles, Trash2, TriangleAlert, Utensils, X } from "lucide-react";
+import { ArrowDownToLine, ArrowLeft, ArrowRight, BookOpen, CalendarDays, Check, ChevronRight, ListChecks, Minus, Plus, Search, Send, ShoppingBag, ShoppingBasket, Sparkles, Trash2, TriangleAlert, Utensils, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { equivalentSearch, isDifferentOffer } from "@/lib/alternative-products";
 import type { AuchanVerification, CatalogueResult, ProductListing } from "@/lib/catalogue";
-import { euro, ingredientKey, ingredientsFor, quantity, relativeWeekLabel, weekLabel, type Meal, type Order, type OrderOfferCheck, type OrderOfferProposal, type OrderOfferReview, type OrderOfferStatus, type Product, type ShoppingLine, type Versioned } from "@/lib/domain";
+import { euro, ingredientKey, ingredientsFor, quantity, relativeWeekLabel, shiftWeek, weekLabel, type Meal, type Order, type OrderOfferCheck, type OrderOfferProposal, type OrderOfferReview, type OrderOfferStatus, type Product, type ShoppingLine, type Versioned } from "@/lib/domain";
 
 import { makeShoppingPlan, packageCount, packageSize, remaining } from "@/lib/shopping-plan";
 import { aisleFor, groupShoppingLines, shoppingAisles, type ShoppingAisle } from "@/lib/shopping-aisles";
@@ -14,9 +14,9 @@ import { packContentsLabel, packFormat, withOfferPresentation } from "@/lib/pack
 import { BasketRow } from "./basket-row";
 import { RecipeDetails } from "./recipe-details";
 
-type Action = "purchase" | "prepare" | "suggest" | "send" | "edit" | "verify" | "review" | "apply_review" | "reopen" | "clear_cart";
+type Action = "purchase" | "prepare" | "suggest" | "send" | "edit" | "verify" | "review" | "apply_review" | "reopen" | "clear_cart" | "cancel" | "postpone";
 type ReturnStep = "order" | "shopping";
-export type OrderBasketSelection = { id: string; week: string; count: number; locked: boolean };
+export type OrderBasketSelection = { id: string; week: string; count: number; locked: boolean; archive?: boolean };
 
 type Props = {
   week: string;
@@ -356,6 +356,8 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
   const [guard, setGuard] = useState<CartGuard | null>(null);
   const [clearCartOpen, setClearCartOpen] = useState(false);
   const [returnStep, setReturnStep] = useState<ReturnStep | null>(null);
+  const [orderOperation, setOrderOperation] = useState<"cancel" | "postpone" | null>(null);
+  const [targetWeek, setTargetWeek] = useState("");
   const [picker, setPicker] = useState<ShoppingLine | null>(null);
   const [report, setReport] = useState<ReviewReport | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
@@ -390,7 +392,7 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
         if (controller.signal.aborted) return;
         setOrders(list);
         setSelectedId(previous => list.some(item => item.id === previous) ? previous :
-          list.find(item => item.week === week && !item.purchase)?.id ?? list[0]?.id ?? "");
+          list.find(item => item.week === week && !item.purchase && !item.archive)?.id ?? list[0]?.id ?? "");
       })
       .catch(() => { if (!controller.signal.aborted) setFeedback("Impossible de charger les commandes."); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
@@ -418,7 +420,8 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
     onSelection(selected ? {
       id: selected.id, week: selected.week,
       count: selected.meals.length + selected.products.reduce((total, product) => total + product.units, 0),
-      locked: Boolean(selected.shoppingPlan || selected.auchanSentAt || selected.transferPending || selected.purchase),
+      locked: Boolean(selected.shoppingPlan || selected.auchanSentAt || selected.transferPending || selected.purchase || selected.archive),
+      archive: Boolean(selected.archive),
     } : null);
   }, [loading, selected, onSelection]);
 
@@ -430,7 +433,7 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
     setSelectedId(target.id);
     setDetail(true);
     setIssuesOnly(false);
-    setShopping(Boolean(target.auchanSentAt || target.transferPending || target.purchase));
+    setShopping(Boolean(!target.archive && (target.auchanSentAt || target.transferPending || target.purchase)));
     scroll.current?.scrollTo(0, 0);
   }, [basketTarget, loading, orders, onBasketTargetHandled]);
 
@@ -629,6 +632,37 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
     });
   }
 
+  function openOperation(operation: "cancel" | "postpone") {
+    setFeedback("");
+    setTargetWeek("");
+    setOrderOperation(operation);
+  }
+
+  function archiveSelected() {
+    if (!orderOperation) return;
+    void run(async order => {
+      const result = await exchange(order, orderOperation, {
+        archiveId: order.archive ? order.id : undefined,
+        targetWeek: orderOperation === "postpone" ? targetWeek : undefined,
+      }) as { archiveId: string; origin?: Versioned; destination?: Versioned; target?: string } | null;
+      if (!result) return;
+      if (result.origin) onBasket(order.week, result.origin);
+      if (result.target && result.destination) onBasket(result.target, result.destination);
+      setSelectedId(result.target ? "semaine-" + result.target : result.archiveId);
+      setOrderOperation(null);
+      setShopping(false);
+      setIssuesOnly(false);
+      if (!order.archive) {
+        try {
+          localStorage.setItem(checksKey + result.archiveId, JSON.stringify(checks));
+          localStorage.removeItem(checksKey + order.id);
+        } catch {}
+      }
+      setNotice(result.target ? `Commande reportée à la semaine du ${weekLabel(result.target)}.` : "Commande annulée.");
+      setReload(value => value + 1);
+    });
+  }
+
   function toggle(key: string) {
     const next = checks.includes(key) ? checks.filter(item => item !== key) : [...checks, key];
     setChecks(next);
@@ -667,11 +701,31 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
   const issues = groceries.filter(line => !!lineOfferIssue(line, selected.offerChecks?.[line.key])).length;
   const showIssues = issuesOnly && issues > 0;
   const issuesLabel = showIssues ? "Afficher toute la liste" : count(issues, "équivalent à résoudre", "équivalents à résoudre");
-  const stage = selected.purchase ? 3 : selected.auchanSentAt || selected.transferPending ? 2 : plan ? 1 : 0;
+  const stage = selected.archive ? 4 : selected.purchase ? 3 : selected.auchanSentAt || selected.transferPending ? 2 : plan ? 1 : 0;
   const price = estimate(selected);
-  const stateLabel = (order: Order) => order.purchase ? "Achat confirmé" : order.auchanSentAt ? "Transmise" :
+  const stateLabel = (order: Order) => order.archive ? order.archive.postponedTo ? "Reportée" : "Annulée"
+    : order.purchase ? "Achat confirmé" : order.auchanSentAt ? "Transmise" :
     order.transferPending ? "À vérifier" : order.shoppingPlan ? "Liste prête" : "Brouillon";
   const cartUrl = "https://www.auchan.fr/checkout/cart/";
+
+  const targetOptions = Array.from({ length: 5 }, (_, index) => shiftWeek(currentWeek, index * 7))
+    .filter(option => option > selected.week)
+    .map(option => {
+      const entries = orders.filter(order => order.week === option && !order.archive);
+      const reason = entries.some(order => order.purchase) ? "achat confirmé"
+        : entries.some(order => order.shoppingPlan || order.auchanSentAt || order.transferPending) ? "liste déjà préparée" : "";
+      return { week: option, reason };
+    });
+  const canCancel = stage < 3 && !selected.transferPending;
+  const canPostpone = canCancel || stage === 4 && !selected.archive?.postponedTo;
+  const operationActions = <>
+    {canCancel && <button type="button" className="button" disabled={pending || draftBusy} onClick={() => openOperation("cancel")}>
+      <X size={16} aria-hidden="true" /> Annuler la commande
+    </button>}
+    {canPostpone && <button type="button" className="button" disabled={pending || draftBusy} onClick={() => openOperation("postpone")}>
+      <CalendarDays size={16} aria-hidden="true" /> Reporter
+    </button>}
+  </>;
 
   function downloadList() {
     if (!selected) return;
@@ -706,7 +760,7 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
                 `${count(selected.meals.length, "menu")} · ${count(selected.products.length, "produit supplémentaire")}`}
             </p></div><span className={selected.purchase ? "order-state purchased" : "order-state"}>{stateLabel(selected)}</span>
           </div>
-          <ol className="order-steps" aria-label="Étapes de la commande">
+          {stage !== 4 && <ol className="order-steps" aria-label="Étapes de la commande">
             {["Commande", "Courses", shopping && stage === 1 || selected.purchase?.channel === "store" ? "En magasin" : "Transfert", "Achat"].map((label, index) => {
               const finished = index < stage || stage === 3;
               const canReturn = !selected.purchase && finished && index < 2;
@@ -720,10 +774,11 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
                   }}>{content}</button> : content}
               </li>;
             })}
-          </ol>
+          </ol>}
         </header>
         <div className="order-detail-scroll" ref={scroll} tabIndex={0} aria-label="Contenu de la commande">
-          {(stage === 0 || stage === 3 && !shopping) && <div className="order-sources">
+          {selected.archive?.postponedTo && <p className="feedback">Reportée à la semaine du {weekLabel(selected.archive.postponedTo)}.</p>}
+          {(stage === 0 || stage >= 3 && !shopping) && <div className="order-sources">
             {selected.meals.length > 0 && <section className="order-source"><h3>Menus</h3><ul className="cart-list">{selected.meals.map(meal =>
               <BasketRow key={meal.id} title={meal.recipe.title} detail={count(meal.portions, "portion")} recipe image={selected.mealImages?.[meal.id]}
                 pending={draftBusy || pending} editLabel={`Régler les portions de ${meal.recipe.title}`}
@@ -807,23 +862,29 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
             </div>
             <div className="order-plan-total"><small className="muted">{price.label}</small><strong>{price.amount}</strong></div>
           </div>}
-          {stage === 1 && groceries.length > 0 && checked === groceries.length && <div className="order-actions">
-            <button type="button" className="button primary" disabled={pending} onClick={() => { setFeedback(""); setPurchaseOpen(true); }}>Confirmer mes achats</button>
+          {stage === 1 && <div className="order-actions order-secondary-actions">
+            {operationActions}
+            {groceries.length > 0 && checked === groceries.length && <button type="button" className="button primary" disabled={pending}
+              onClick={() => { setFeedback(""); setPurchaseOpen(true); }}>Confirmer mes achats</button>}
           </div>}
           {(stage !== 1 || shopping) && <div className="order-actions">
-            {stage === 0 && <button className="button primary" disabled={pending || draftBusy} onClick={prepare}><Sparkles size={16} /> Préparer la liste de courses</button>}
+            {stage === 0 && <>{operationActions}
+              <button className="button primary" disabled={pending || draftBusy} onClick={prepare}><Sparkles size={16} /> Préparer la liste de courses</button>
+            </>}
             {shopping && <>
               <button className="button" onClick={downloadList} aria-label="Télécharger la liste"><ArrowDownToLine size={16} /></button>
               <button className="button" onClick={() => setShopping(false)}>Détail</button>
             </>}
             {stage === 2 && !shopping && <>
+              {operationActions}
               <a className="button" href={cartUrl} target="_blank" rel="noopener noreferrer">Ouvrir Auchan</a>
               {selected.transferPending && <button className="button" disabled={pending} onClick={() => send()}>Vérifier le transfert</button>}
               <button className="button primary" disabled={pending} onClick={() => { setFeedback(""); setPurchaseOpen(true); }}>Confirmer l’achat</button>
             </>}
-            {stage === 3 && !shopping && <>
+            {stage >= 3 && !shopping && <>
+              {stage === 4 && operationActions}
               {groceries.length > 0 && <button className="button" onClick={() => setShopping(true)}>Liste de courses</button>}
-              {selected.meals.length > 0 && <button className="button primary" onClick={() => onCook(selected.week)}>Voir dans À cuisiner <ArrowRight size={16} /></button>}
+              {stage === 3 && selected.meals.length > 0 && <button className="button primary" onClick={() => onCook(selected.week)}>Voir dans À cuisiner <ArrowRight size={16} /></button>}
             </>}
           </div>}
         </div>
@@ -875,6 +936,32 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
             <Send size={16} aria-hidden="true" /> <span>Transférer</span>
           </button>
         </div>}
+      </div>
+    </OrderDialog>}
+    {orderOperation && <OrderDialog title={orderOperation === "cancel" ? "Annuler la commande ?" : "Reporter la commande"}
+      close={() => { if (!pending) setOrderOperation(null); }}>
+      <div className="dialog-form">
+        {orderOperation === "cancel"
+          ? <p>Les menus et les produits resteront visibles dans la commande annulée.</p>
+          : <>
+            <p>Les menus et les produits supplémentaires seront ajoutés au brouillon de la semaine choisie. Sa liste de courses pourra ensuite être préparée.</p>
+            <label>Semaine de destination<select value={targetWeek} onChange={event => setTargetWeek(event.target.value)} disabled={pending}>
+              <option value="">Choisir une semaine</option>
+              {targetOptions.map(option => <option key={option.week} value={option.week} disabled={!!option.reason}>
+                {relativeWeekLabel(option.week, currentWeek)} · {weekLabel(option.week)}{option.reason && ` · ${option.reason}`}
+              </option>)}
+            </select></label>
+            {!targetOptions.some(option => !option.reason) && <p className="muted small">Aucune semaine ultérieure n’est disponible dans le calendrier Frigolo.</p>}
+          </>}
+        {selected.auchanSentAt && <p className="muted small">Les articles déjà transférés restent dans ton panier Auchan.</p>}
+        {feedback && <p className="error small" role="alert">{feedback}</p>}
+        <div className="order-actions">
+          <button type="button" className="button" disabled={pending} onClick={() => { setOrderOperation(null); setFeedback(""); }}>Retour</button>
+          <button type="button" className="button primary" disabled={pending || orderOperation === "postpone" &&
+            !targetOptions.some(option => option.week === targetWeek && !option.reason)} onClick={archiveSelected}>
+            {orderOperation === "cancel" ? "Confirmer l’annulation" : "Confirmer le report"}
+          </button>
+        </div>
       </div>
     </OrderDialog>}
     {returnStep && <OrderDialog title={returnStep === "order" ? "Revenir à Commande" : "Revenir aux courses"} close={() => { if (!pending) setReturnStep(null); }}>

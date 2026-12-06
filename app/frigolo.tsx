@@ -337,7 +337,7 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
   const headerBasketLocked = headerOrder?.locked || ((!headerOrder || headerOrder.week === week) && sourceBasketLocked);
   const headerBasketCount = headerOrder?.count ?? count;
   const headerBasketLabel = headerBasketLocked
-    ? `Panier verrouillé, ${headerBasketCount} éléments. Ouvrir la liste de courses`
+    ? `Panier verrouillé, ${headerBasketCount} éléments. ${headerOrder?.archive ? "Ouvrir le détail" : "Ouvrir la liste de courses"}`
     : `Panier, ${headerBasketCount} éléments`;
   const toCook = basket.purchases.flatMap(purchase => purchase.meals.filter(meal => !meal.done).map(meal => ({ purchase, meal })));
   const weekly = weeklyMenus?.week === week ? weeklyMenus : null;

@@ -30,10 +30,10 @@ export function recipeImageUrl(week: string, recipe: Recipe) {
 
 export function readyMealImages(week: string, meals: Meal[]) {
   if (!meals.length) return undefined;
-  const ready = new Set(recipeImageStatus(week).readyImages);
+  const ready = db().prepare("SELECT 1 FROM recipe_images WHERE id = ? AND status = 'ready'");
   return Object.fromEntries(meals.flatMap(meal => {
-    const url = recipeImageUrl(week, meal.recipe);
-    return ready.has(url) ? [[meal.id, url]] : [];
+    const id = imageId(meal.imageWeek ?? week, meal.recipe);
+    return ready.get(id) ? [[meal.id, recipeImageRoute + id]] : [];
   }));
 }
 
@@ -114,9 +114,7 @@ async function deleteExpiredRecipeImages(currentWeek: string) {
   const cutoff = shiftWeek(currentWeek, -35);
   const baskets = db().prepare(`
     SELECT week, content FROM baskets
-    WHERE week <= ? AND EXISTS (
-      SELECT 1 FROM recipe_images WHERE recipe_images.week = baskets.week AND status = 'ready'
-    )
+    WHERE week <= ? AND json_array_length(content, '$.purchases') > 0
   `).all(cutoff);
   const lookup = db().prepare("SELECT 1 FROM recipe_images WHERE id = ? AND status = 'ready'");
   const expire = db().prepare("UPDATE recipe_images SET status = 'expired' WHERE id = ? AND status = 'ready'");
@@ -125,7 +123,7 @@ async function deleteExpiredRecipeImages(currentWeek: string) {
     for (const purchase of basket.purchases) {
       for (const meal of purchase.meals) {
         if (!meal.done) continue;
-        const id = imageId(String(row.week), meal.recipe);
+        const id = imageId(meal.imageWeek ?? String(row.week), meal.recipe);
         if (!lookup.get(id)) continue;
         await rm(imagePath(id), { force: true });
         expire.run(id);

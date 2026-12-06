@@ -11,6 +11,7 @@ import { withOfferPresentation } from "@/lib/pack-contents";
 import { rememberPurchasedIngredients, suggestHabitualIngredient } from "@/lib/ingredient-preferences";
 
 import { menuPriceEstimator } from "@/lib/menu-estimate";
+import { archiveOrder, archivedOrders } from "@/lib/order-archive";
 import { readyMealImages } from "@/lib/recipe-images";
 
 export const runtime = "nodejs";
@@ -18,12 +19,14 @@ const headers = { "Cache-Control": "no-store" };
 const lineKey = z.string().min(1).max(240);
 const requestSchema = z.object({
   week: mondaySchema, revision: z.number().int().positive(),
-  action: z.enum(["prepare", "suggest", "verify", "review", "apply_review", "reopen", "edit", "purchase", "send", "clear_cart"]),
+  action: z.enum(["prepare", "suggest", "verify", "review", "apply_review", "reopen", "edit", "purchase", "send", "clear_cart", "cancel", "postpone"]),
   channel: z.enum(["auchan", "store"]).optional(),
   totalCents: z.number().int().min(0).max(10_000_000).nullable().optional(),
   keys: z.array(lineKey).min(1).max(3).optional(),
   approved: z.array(lineKey).min(1).max(480).optional(),
   step: z.enum(["order", "shopping"]).optional(),
+  archiveId: z.uuid().optional(),
+  targetWeek: mondaySchema.optional(),
   selection: shoppingEditsSchema.extend({ key: lineKey }).optional(),
   confirmation: z.string().regex(/^[0-9a-f]{64}$/).optional(),
 });
@@ -37,6 +40,13 @@ function eligible(basket: Basket) {
   return basket.ingredientProducts.filter(item => keys.has(item.key));
 }
 
+function compareOrderWeeks(a: Order, b: Order) {
+  return b.week.localeCompare(a.week) ||
+    Number(Boolean(a.purchase || a.archive)) - Number(Boolean(b.purchase || b.archive)) ||
+    (b.purchase?.date ?? b.archive?.at ?? "").localeCompare(a.purchase?.date ?? a.archive?.at ?? "") ||
+    b.id.localeCompare(a.id);
+}
+
 export function GET() {
   const today = mondayInParis();
   const rows = db().prepare("SELECT week, content, revision FROM baskets ORDER BY week DESC").all();
@@ -44,6 +54,7 @@ export function GET() {
   for (const row of rows) {
     const week = String(row.week);
     const basket = basketSchema.parse(JSON.parse(String(row.content)));
+    const orders = week >= today ? active : past;
     if (basket.meals.length || basket.products.length) {
       const revision = Number(row.revision);
       const verified = basket.shoppingPlan ? readOfferChecks(week) : null;
@@ -54,16 +65,21 @@ export function GET() {
         offerChecks: Object.fromEntries([...(verified ?? [])].filter(([, check]) => check.revision === revision).map(([key, check]) => [key, check.status])),
         validated: basket.validated, auchanSentAt: basket.auchanSentAt, auchanReopened: basket.auchanReopened,
         transferPending: Boolean(pendingTransfer(week)) };
-      (week >= today ? active : past).push(order);
+      orders.push(order);
     }
-    for (const purchase of basket.purchases) past.push({
+    for (const purchase of basket.purchases) orders.push({
       id: purchase.id, week, meals: purchase.meals, products: purchase.products, ingredientProducts: purchase.ingredientProducts,
       shoppingPlan: purchase.shoppingPlan, purchase: { date: purchase.date, channel: purchase.channel, totalCents: purchase.totalCents },
     });
   }
-  past.sort((a, b) => (b.purchase?.date ?? b.week).localeCompare(a.purchase?.date ?? a.week) || b.id.localeCompare(a.id));
-  const estimateMenus = menuPriceEstimator([...past.filter(order => order.purchase).slice(0, 20), ...active, ...past.slice(0, 7)]);
-  const orders = [...active, ...past.slice(0, 7)].map(order => ({
+  for (const order of archivedOrders()) (order.week >= today ? active : past).push(order);
+  const recentPurchases = [...active, ...past].filter(order => order.purchase)
+    .sort((a, b) => (b.purchase?.date ?? "").localeCompare(a.purchase?.date ?? "")).slice(0, 20);
+  active.sort(compareOrderWeeks);
+  past.sort(compareOrderWeeks);
+  const recentPast = past.slice(0, 7);
+  const estimateMenus = menuPriceEstimator([...recentPurchases, ...active, ...recentPast]);
+  const orders = [...active, ...recentPast].map(order => ({
     ...order, mealImages: readyMealImages(order.week, order.meals),
     menuEstimate: !order.purchase && !order.shoppingPlan && !order.auchanSentAt && !order.transferPending ? estimateMenus(order) : undefined,
   }));
@@ -112,8 +128,13 @@ export async function POST(request: Request) {
   try { input = JSON.parse(raw); } catch { return error("Requête invalide."); }
   const parsed = requestSchema.safeParse(input);
   if (!parsed.success) return error("Commande invalide.");
-  const { week, revision, action, channel, totalCents, selection, keys, approved, confirmation, step } = parsed.data;
+  const { week, revision, action, channel, totalCents, selection, keys, approved, confirmation, step, archiveId, targetWeek } = parsed.data;
   if (action !== "apply_review" && raw.length > 8192) return error("Requête trop longue.", 413);
+  if (action === "cancel" || action === "postpone") {
+    if (action === "postpone" && !targetWeek) return error("Choisis une semaine pour le report.");
+    const result = archiveOrder({ week, revision, archiveId, target: action === "postpone" ? targetWeek : undefined });
+    return "error" in result ? error(result.error!, 409) : Response.json(result, { headers });
+  }
   const row = db().prepare("SELECT content, revision FROM baskets WHERE week = ?").get(week);
   if (!row || Number(row.revision) !== revision) return error("La commande a changé. Elle va être actualisée.", 409);
   const basket = basketSchema.parse(JSON.parse(String(row.content)));
