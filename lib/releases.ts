@@ -1,5 +1,10 @@
 export const releases = [
   {
+    version: "0.3.17",
+    date: "6 décembre 2026",
+    changes: ["Photos et cartes de repas agrandies dans la vue Liste d’À cuisiner."],
+  },
+  {
     version: "0.3.16",
     date: "6 décembre 2026",
     changes: ["Créneau Goûter entre Midi et Soir dans le planning et la liste À cuisiner."],
