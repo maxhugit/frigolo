@@ -1,5 +1,10 @@
 export const releases = [
   {
+    version: "0.3.5",
+    date: "6 décembre 2026",
+    changes: ["Total de la commande à droite et actions de la liste de courses sur une seule rangée."],
+  },
+  {
     version: "0.3.4",
     date: "6 décembre 2026",
     changes: [

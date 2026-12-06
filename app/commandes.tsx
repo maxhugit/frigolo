@@ -487,17 +487,27 @@ export function Commandes({ week, sessionVersion, basketChanges, onBasket, onCoo
         <div className="order-detail-bottom">
           {feedback && <p role="alert" className="error small">{feedback}</p>}
           {(notice || progress) && <p role="status" className="small">{progress || notice}</p>}
-          <div className="order-actions">
+          {stage === 1 && !shopping && <div className="order-plan-footer">
+            {issues > 0 && <button className="button order-issues" aria-pressed={showIssues} onClick={() => {
+              setIssuesOnly(!showIssues); scroll.current?.scrollTo(0, 0);
+            }}>{showIssues ? "Afficher toute la liste" : count(issues, "équivalent à résoudre", "équivalents à résoudre")}</button>}
+            <div className="order-plan-buttons">
+              <button type="button" className="button" aria-label="Vérifier chez Auchan" disabled={pending || !groceries.length}
+                onClick={() => void run(async order => { await verify(order); })}>
+                <Search size={16} /><span aria-hidden="true">Vérifier<span className="order-action-long"> chez Auchan</span></span>
+              </button>
+              <button type="button" className="button" aria-label="Mode courses" disabled={pending || !groceries.length} onClick={() => setShopping(true)}>
+                <ListChecks size={16} /><span className="order-action-courses" aria-hidden="true"><span className="order-action-long">Mode </span>courses</span>
+              </button>
+              <button type="button" className="button primary" aria-label="Transférer à Auchan"
+                disabled={pending || !groceries.length || missing > 0} onClick={() => send()}>
+                <Send size={16} /><span aria-hidden="true">Transférer<span className="order-action-long"> à Auchan</span></span>
+              </button>
+            </div>
+            <div className="order-plan-total"><small className="muted">{price.label}</small><strong>{price.amount}</strong></div>
+          </div>}
+          {(stage !== 1 || shopping) && <div className="order-actions">
             {stage === 0 && <button className="button primary" disabled={pending} onClick={prepare}><Sparkles size={16} /> Préparer la liste de courses</button>}
-            {stage === 1 && !shopping && <>
-              <div className="order-total"><small className="muted">{price.label}</small><strong>{price.amount}</strong></div>
-              {issues > 0 && <button className="button order-issues" aria-pressed={showIssues} onClick={() => {
-                setIssuesOnly(!showIssues); scroll.current?.scrollTo(0, 0);
-              }}>{showIssues ? "Afficher toute la liste" : count(issues, "équivalent à résoudre", "équivalents à résoudre")}</button>}
-              <button type="button" className="button" disabled={pending || !groceries.length} onClick={() => void run(async order => { await verify(order); })}><Search size={16} /> Vérifier chez Auchan</button>
-              <button className="button" disabled={pending || !groceries.length} onClick={() => setShopping(true)}><ListChecks size={16} /> Mode courses</button>
-              <button className="button primary" disabled={pending || !groceries.length || missing > 0} onClick={() => send()}><Send size={16} /> Transférer à Auchan</button>
-            </>}
             {shopping && <>
               <span className="muted small order-total" role="status">{checked}/{groceries.length} lignes dans le chariot</span>
               <button className="button" onClick={downloadList} aria-label="Télécharger la liste"><ArrowDownToLine size={16} /></button>
@@ -514,7 +524,7 @@ export function Commandes({ week, sessionVersion, basketChanges, onBasket, onCoo
               {groceries.length > 0 && <button className="button" onClick={() => setShopping(true)}>Liste de courses</button>}
               {selected.meals.length > 0 && <button className="button primary" onClick={() => onCook(selected.week)}>Voir dans À cuisiner <ArrowRight size={16} /></button>}
             </>}
-          </div>
+          </div>}
         </div>
       </section>
     </div>

@@ -178,9 +178,26 @@ dialog::backdrop{background:#192944a0}
 .order-detail{min-width:0;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden}
 .order-detail-top{padding:12px 15px 0;border-bottom:1px solid var(--border)}
 .order-detail-scroll{min-height:0;overflow:auto;overscroll-behavior:contain;padding:13px 15px}
-.order-detail-bottom{padding:9px 15px;border-top:1px solid var(--border)}
+.order-detail-bottom{padding:9px 15px;border-top:1px solid var(--border);container:order-footer / inline-size}
 .order-detail-bottom>p{margin-bottom:5px}
 .order-detail-bottom .order-actions{justify-content:flex-end;gap:7px}
+.order-plan-footer{display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:center;gap:6px 12px}
+.order-plan-footer .order-issues{grid-column:1/-1;justify-self:start}
+.order-plan-buttons{display:flex;align-items:stretch;gap:6px}
+.order-plan-buttons>.button{white-space:nowrap;font-size:.88rem;padding-inline:8px;gap:5px}
+.order-plan-total{display:grid;justify-items:end;text-align:right}
+.order-plan-total strong{font-size:1.2rem;font-variant-numeric:tabular-nums}
+@container order-footer (max-width:780px){
+  .order-action-long{display:none}
+  .order-action-courses{text-transform:capitalize}
+}
+@container order-footer (max-width:560px){
+  .order-plan-footer{grid-template-columns:minmax(0,1fr)}
+  .order-plan-buttons{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+  .order-plan-buttons>.button{font-size:.82rem;padding-inline:4px;gap:4px}
+  .order-plan-buttons>.button svg{width:14px}
+}
+@container order-footer (max-width:255px){.order-plan-buttons>.button svg{display:none}}
 .order-detail-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap}
 .order-total{display:grid;gap:1px;margin-right:auto}
 .order-total strong{font-size:1.2rem;font-variant-numeric:tabular-nums}
