@@ -5,6 +5,10 @@ export const weeklyMenuCount = 20;
 
 export const moments = ["Matin", "Midi", "Soir"] as const;
 export type Moment = typeof moments[number];
+export const mealCategories = ["Petit déjeuner", "Repas", "Dessert", "Entrée"] as const;
+export type MealCategory = typeof mealCategories[number];
+export const cookingMethods = ["Au four", "À la poêle", "À la casserole", "À la vapeur", "Au gril", "Air fryer", "Au micro-ondes", "Sans cuisson", "Bosch Cookit"] as const;
+export type CookingMethod = typeof cookingMethods[number];
 
 export const recipeSchema = z.object({
   title: z.string().trim().min(1).max(100),
@@ -18,9 +22,29 @@ export const recipeSchema = z.object({
     unit: z.enum(["g", "ml", "pièce"]),
   })).min(1).max(25),
   steps: z.array(z.string().trim().min(1).max(500)).max(15).optional(),
+  category: z.enum(mealCategories).optional(),
+  cooking: z.enum(cookingMethods).optional(),
 });
 export type Recipe = z.infer<typeof recipeSchema>;
-export type Suggestion = Recipe & { image?: string };
+export const suggestionSchema = recipeSchema.extend({ image: z.string().optional() });
+export type Suggestion = z.infer<typeof suggestionSchema>;
+
+export function recipeCategory(recipe: Recipe): MealCategory {
+  return recipe.category ?? (recipe.moment === "Matin" ? "Petit déjeuner" : "Repas");
+}
+
+export function recipeCooking(recipe: Recipe): CookingMethod | undefined {
+  if (recipe.cooking) return recipe.cooking;
+  const steps = recipe.steps?.join(" ").toLocaleLowerCase("fr") ?? "";
+  const methods: [RegExp, CookingMethod][] = [
+    [/\bcookit\b/, "Bosch Cookit"], [/air fryer|friteuse à air/, "Air fryer"],
+    [/enfour|au four|le four/, "Au four"], [/micro[- ]ondes/, "Au micro-ondes"],
+    [/(?:à la|à) vapeur|panier vapeur/, "À la vapeur"], [/au gril|sur le gril|barbecue/, "Au gril"],
+    [/poêle/, "À la poêle"], [/casserole|marmite|faitout|eau bouillante|mijot/, "À la casserole"],
+    [/sans cuisson/, "Sans cuisson"],
+  ];
+  return methods.find(([pattern]) => pattern.test(steps))?.[1];
+}
 
 const productSchema = z.object({
   name: z.string().trim().min(1).max(100),
@@ -29,7 +53,7 @@ const productSchema = z.object({
   cents: z.number().int().min(0).max(100000).nullable(),
 });
 
-const mealSchema = z.object({
+export const mealSchema = z.object({
   id: z.uuid(),
   recipe: recipeSchema,
   moment: z.enum(moments),

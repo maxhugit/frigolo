@@ -47,7 +47,11 @@ docker compose exec frigolo codex login --device-auth
 
 Autorise au préalable la connexion par code d’appareil dans les paramètres de sécurité ChatGPT. Ouvre le lien affiché par le terminal et saisis le code sur le site OpenAI. Le volume `frigolo-codex` conserve cette connexion. Il doit rester privé et séparé du volume de n’importe quelle autre installation Codex.
 
-Avec `FRIGOLO_WEEKLY_MENUS=1`, Frigolo prépare automatiquement 20 menus chaque semaine, dont 4 petits-déjeuners, 8 déjeuners et 8 dîners. Les suggestions sont enregistrées par semaine dans SQLite. Le serveur prépare la semaine suivante dès le lundi, dans le fuseau Europe/Paris, et complète aussi la semaine en cours au premier démarrage. Après une erreur, il reprend les lots manquants.
+Avec `FRIGOLO_WEEKLY_MENUS=1`, Frigolo prépare automatiquement 20 suggestions chaque semaine, réparties entre petits déjeuners, repas, entrées et desserts. La sélection comprend au moins trois recettes rapides pour le Bosch Cookit. La catégorie sert à filtrer les suggestions. Le moment du repas se choisit dans le panier.
+
+Les suggestions sont enregistrées par semaine dans SQLite. Le serveur prépare la semaine suivante dès le lundi, dans le fuseau Europe/Paris, et complète aussi la semaine en cours au premier démarrage. Après une erreur, il reprend les lots manquants.
+
+Avec `FRIGOLO_RECIPE_IMAGES=1`, Codex CLI illustre les recettes en arrière-plan avec le compte ChatGPT connecté. Les photos WebP sont conservées dans le sous-répertoire `recipe-images` des données, à côté de la base SQLite. Une photo est supprimée lorsqu’au moins quatre semaines se sont écoulées depuis la fin de la semaine du panier et que le repas a été marqué comme réalisé.
 
 Dans **Menus**, clique sur **Générer des menus** pour obtenir trois autres idées selon tes filtres et exclusions. L’application protégée doit rester réservée au titulaire qui autorise la génération avec son compte ChatGPT. Les calories générées sont indicatives.
 

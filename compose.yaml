@@ -4,6 +4,7 @@ services:
     restart: unless-stopped
     environment:
       FRIGOLO_WEEKLY_MENUS: "1"
+      FRIGOLO_RECIPE_IMAGES: "1"
     ports:
       - "${FRIGOLO_BIND:-127.0.0.1}:3000:3000"
     volumes:

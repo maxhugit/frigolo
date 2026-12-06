@@ -5,11 +5,17 @@ import Image from "next/image";
 import { ArrowDownToLine, ArrowRight, BookOpen, CalendarDays, Check, ChevronLeft, ChevronRight, Plus, Search, ShoppingBag, ShoppingBasket, Sparkles, Utensils, X } from "lucide-react";
 import { z } from "zod";
 import { sampleProducts } from "@/lib/catalogue";
-import { emptyBasket, euro, ingredientsFor, mondayInParis, moments, quantity, recipeSchema, relativeWeekLabel, shiftWeek, weeklyMenuCount, weekLabel, type Basket, type Meal, type Moment, type Product, type Suggestion, type Versioned } from "@/lib/domain";
+import { cookingMethods, emptyBasket, euro, ingredientsFor, mealCategories, mealSchema, mondayInParis, mondaySchema, moments, quantity, recipeCategory, recipeCooking, recipeSchema, relativeWeekLabel, shiftWeek, suggestionSchema, weeklyMenuCount, weekLabel, type Basket, type CookingMethod, type Meal, type MealCategory, type Moment, type Product, type Suggestion, type Versioned } from "@/lib/domain";
 
 type PageName = "Menus" | "Produits" | "Commande" | "À cuisiner";
 type RecipeDetail = Omit<Meal, "id"> & { id?: string };
 const defaultPortions = 4;
+const mealDraftKey = "frigolo-meal-draft";
+const mealDraftSchema = z.object({ week: mondaySchema, meal: mealSchema });
+
+function requiresLogin(response: Response) {
+  return response.type === "opaqueredirect" || response.status === 401 || response.status === 403;
+}
 
 function Modal({ title, children, onClose, className = "" }: {
   title: string; children: ReactNode; onClose: () => void; className?: string;
@@ -65,14 +71,16 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
   const [stored, setStored] = useState<Versioned | null>(null);
   const [retry, setRetry] = useState(0);
   const [page, setPage] = useState<PageName>("Menus");
-  const [moment, setMoment] = useState<Moment | "Tous">("Tous");
+  const [category, setCategory] = useState<MealCategory | "Tous">("Tous");
+  const [cooking, setCooking] = useState<CookingMethod | "">("");
   const [calories, setCalories] = useState("");
   const [time, setTime] = useState("");
   const [vegetarian, setVegetarian] = useState(false);
   const [search, setSearch] = useState("");
   const [imported, setImported] = useState<Suggestion[]>([]);
   const [generated, setGenerated] = useState<Record<string, Suggestion[]>>({});
-  const [weeklyMenus, setWeeklyMenus] = useState<{ week: string; recipes: Suggestion[]; enabled: boolean } | null>(null);
+  const [weeklyMenus, setWeeklyMenus] = useState<{ week: string; recipes: Suggestion[]; enabled: boolean; readyImages: string[] } | null>(null);
+  const [photoReload, setPhotoReload] = useState(0);
   const [weeklyError, setWeeklyError] = useState(false);
   const [exclusions, setExclusions] = useState("");
   const [generating, setGenerating] = useState(false);
@@ -85,6 +93,7 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
   const [selected, setSelected] = useState<Meal | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [loginRequired, setLoginRequired] = useState(false);
   const [pending, setPending] = useState(false);
   const saving = useRef(false);
   const desktopCart = useRef<HTMLElement>(null);
@@ -95,6 +104,18 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
   }, [week, currentWeek, lastWeek]);
 
   useEffect(() => {
+    try {
+      const saved = sessionStorage.getItem(mealDraftKey);
+      if (saved) {
+        const draft = mealDraftSchema.safeParse(JSON.parse(saved));
+        sessionStorage.removeItem(mealDraftKey);
+        const current = mondayInParis();
+        if (draft.success && draft.data.week >= current && draft.data.week <= shiftWeek(current, 28)) {
+          setWeek(draft.data.week);
+          setSelected(draft.data.meal);
+        }
+      }
+    } catch {}
     if ("serviceWorker" in navigator && window.isSecureContext && process.env.NODE_ENV === "production") {
       navigator.serviceWorker.register("/sw.js").catch(() => undefined);
     }
@@ -118,11 +139,21 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch(`/api/semaines?week=${encodeURIComponent(week)}`, { cache: "no-store", signal: controller.signal })
+    fetch(`/api/semaines?week=${encodeURIComponent(week)}`, { cache: "no-store", signal: controller.signal, redirect: "manual" })
       .then(async response => {
+        if (requiresLogin(response)) {
+          if (!controller.signal.aborted) {
+            setLoginRequired(true);
+            setError("Ta session Frigolo a expiré. Reconnecte-toi pour accéder au panier.");
+          }
+          return;
+        }
         if (!response.ok) throw Error();
         const value = await response.json() as Versioned;
-        if (!controller.signal.aborted) setStored(value);
+        if (!controller.signal.aborted) {
+          setStored(value);
+          setLoginRequired(false);
+        }
       })
       .catch(() => { if (!controller.signal.aborted) setError("Impossible de charger le panier de cette semaine."); });
     return () => controller.abort();
@@ -137,14 +168,16 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
       try {
         const response = await fetch(`/api/suggestions?week=${encodeURIComponent(week)}`, { signal: controller.signal });
         if (!response.ok) throw Error();
-        const { recipes, enabled } = z.object({
-          recipes: z.array(recipeSchema).max(weeklyMenuCount),
-          enabled: z.boolean(),
+        const { recipes, enabled, imagesEnabled, menusPending, readyImages, pendingImages } = z.object({
+          recipes: z.array(suggestionSchema).max(weeklyMenuCount),
+          enabled: z.boolean(), imagesEnabled: z.boolean(), menusPending: z.boolean(),
+          readyImages: z.array(z.string()), pendingImages: z.boolean(),
         }).parse(await response.json());
         if (controller.signal.aborted) return;
-        setWeeklyMenus({ week, recipes, enabled });
+        setWeeklyMenus({ week, recipes, enabled, readyImages });
         setWeeklyError(false);
-        if (preparingWeek && enabled && recipes.length < weeklyMenuCount) timer = setTimeout(refresh, 15000);
+        const awaitingQueue = preparingWeek && imagesEnabled && recipes.some(recipe => recipe.image && !readyImages.includes(recipe.image));
+        if ((preparingWeek && menusPending) || pendingImages || awaitingQueue) timer = setTimeout(refresh, 15000);
       } catch {
         if (controller.signal.aborted) return;
         setWeeklyError(true);
@@ -153,7 +186,7 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
     }
     void refresh();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [week, preparingWeek]);
+  }, [week, preparingWeek, photoReload]);
 
   const basket = stored?.basket ?? emptyBasket();
   const busy = pending || !stored;
@@ -162,8 +195,10 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
   const toCook = basket.purchases.flatMap(purchase => purchase.meals.filter(meal => !meal.done).map(meal => ({ purchase, meal })));
   const sampleTotal = basket.products.reduce((sum, product) => sum + (product.cents ?? 0) * product.units, 0);
   const weekly = weeklyMenus?.week === week ? weeklyMenus : null;
+  const readyImages = new Set(weekly?.readyImages);
   const visibleRecipes = [...(generated[week] ?? []), ...imported, ...(weekly?.recipes ?? [])].filter(recipe =>
-    (moment === "Tous" || moment === recipe.moment) &&
+    (category === "Tous" || category === recipeCategory(recipe)) &&
+    (!cooking || cooking === recipeCooking(recipe)) &&
     (!calories || recipe.calories !== null && recipe.calories <= Number(calories)) &&
     (!time || recipe.minutes <= Number(time)) && (!vegetarian || recipe.vegetarian)
   );
@@ -171,13 +206,28 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
   const products = sampleProducts.filter(product => `${product.name} ${product.format}`.toLocaleLowerCase("fr").includes(query));
 
   function navigate(next: PageName) { setPage(next); setMobileCart(false); }
+  function reconnect() {
+    if (selected) {
+      try { sessionStorage.setItem(mealDraftKey, JSON.stringify({ week, meal: selected })); }
+      catch {
+        setError("Impossible de garder ce brouillon. Reconnecte-toi dans un autre onglet et réessaie ici.");
+        return;
+      }
+    }
+    window.location.reload();
+  }
   async function save(next: Basket, message = "") {
     if (!stored || saving.current) return false;
     saving.current = true;
-    setPending(true); setError(""); setNotice("");
+    setPending(true); setError(""); setNotice(""); setLoginRequired(false);
     try {
-      const response = await fetch("/api/semaines", { method: "PUT", headers: { "Content-Type": "application/json" },
+      const response = await fetch("/api/semaines", { method: "PUT", redirect: "manual", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ week, revision: stored.revision, basket: next }) });
+      if (requiresLogin(response)) {
+        setLoginRequired(true);
+        setError("Ta session Frigolo a expiré. Reconnecte-toi pour enregistrer le panier.");
+        return false;
+      }
       if (response.status === 409) {
         setStored(await response.json() as Versioned);
         setError("Le panier a été modifié sur un autre appareil. Il a été actualisé. Tu peux refaire ta modification.");
@@ -191,7 +241,8 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
       setNotice(message);
       return true;
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Impossible d’enregistrer le panier.");
+      setError(reason instanceof TypeError ? "Impossible de joindre Frigolo. Vérifie ta connexion et réessaie."
+        : reason instanceof Error ? reason.message : "Impossible d’enregistrer le panier.");
       return false;
     } finally { saving.current = false; setPending(false); }
   }
@@ -218,12 +269,13 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
     setGenerating(true); setGenerationError(""); setNotice("");
     try {
       const result = await fetch("/api/suggestions", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ moment: moment === "Tous" ? null : moment,
+        body: JSON.stringify({ week, moment: null, category: category === "Tous" ? null : category, cooking: cooking || null,
           maxCalories: calories ? Number(calories) : null, maxMinutes: time ? Number(time) : null, vegetarian, exclusions }) });
       const value = await result.json();
       if (!result.ok) throw Error(value.error || "La génération a échoué.");
-      const recipes = z.array(recipeSchema).min(1).max(3).parse(value.recipes);
+      const recipes = z.array(suggestionSchema).min(1).max(3).parse(value.recipes);
       setGenerated(items => ({ ...items, [week]: [...recipes, ...(items[week] ?? [])].slice(0, 30) }));
+      setPhotoReload(value => value + 1);
       setDialog(null); setNotice(`${recipes.length} suggestion(s) ajoutée(s). Les calories générées sont estimées.`);
     } catch (reason) {
       setGenerationError(reason instanceof Error ? reason.message : "La génération a échoué.");
@@ -235,7 +287,7 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
       const decoded: unknown = JSON.parse(importText);
       const recipes = z.array(recipeSchema).min(1).max(20).parse(Array.isArray(decoded) ? decoded : [decoded]);
       setImported(items => [...recipes, ...items]);
-      setMoment("Tous"); setCalories(""); setTime(""); setVegetarian(false);
+      setCategory("Tous"); setCooking(""); setCalories(""); setTime(""); setVegetarian(false);
       setDialog(null); setImportText(""); setNotice(`${recipes.length} recette(s) importée(s).`);
     } catch { setFormError("Le JSON doit contenir une recette ou une liste de recettes au format indiqué."); }
   }
@@ -304,8 +356,9 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
       </aside>
 
       <section className="main-panel" aria-label={page}>
-        {error && <div className="feedback error" role="alert">{error}
-          {!stored && <button className="text-button" onClick={() => { setError(""); setRetry(value => value + 1); }}>Réessayer</button>}
+        {error && !selected && <div className="feedback error" role="alert">{error}
+          {loginRequired ? <button className="text-button" onClick={reconnect}>Se reconnecter</button>
+            : !stored && <button className="text-button" onClick={() => { setError(""); setRetry(value => value + 1); }}>Réessayer</button>}
         </div>}
         {notice && <p className="feedback" role="status">{notice}</p>}
         {page === "Menus" && <>
@@ -315,9 +368,12 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
               <button className="button primary" onClick={() => { setGenerationError(""); setDialog("generate"); }}><Sparkles size={17} /> Générer des menus</button>
             </div></div>
           <div className="filters">
-            <div className="chips" aria-label="Moment suggéré">{(["Tous", ...moments] as const).map(name =>
-              <button key={name} aria-pressed={moment === name} onClick={() => setMoment(name)}>{name}</button>)}</div>
+            <div className="chips" aria-label="Type de repas">{(["Tous", ...mealCategories] as const).map(name =>
+              <button key={name} aria-pressed={category === name} onClick={() => setCategory(name)}>{name}</button>)}</div>
             <div className="filter-fields">
+              <select aria-label="Type de cuisson" value={cooking} onChange={event => setCooking(event.target.value as CookingMethod | "")}>
+                <option value="">Type de cuisson</option>{cookingMethods.map(method => <option key={method}>{method}</option>)}
+              </select>
               <select aria-label="Calories par portion" value={calories} onChange={event => setCalories(event.target.value)}><option value="">Calories</option><option value="500">≤ 500 kcal</option><option value="650">≤ 650 kcal</option></select>
               <select aria-label="Temps total" value={time} onChange={event => setTime(event.target.value)}><option value="">Durée</option><option value="25">≤ 25 min</option><option value="40">≤ 40 min</option></select>
               <label className="veg"><input type="checkbox" checked={vegetarian} onChange={event => setVegetarian(event.target.checked)} /> Végétarien</label>
@@ -331,17 +387,18 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
             {visibleRecipes.map((recipe, i) => <article className="surface card" key={recipe.title + i}>
               <button type="button" className="recipe-visual" aria-label={`Voir la recette de ${recipe.title}`}
                 onClick={() => setRecipeDetail({ recipe, moment: recipe.moment, portions: defaultPortions })}>
-                {recipe.image ? <Image className="recipe-image" src={recipe.image} width={420} height={420} alt="" />
+                {recipe.image && readyImages.has(recipe.image) ? <Image className="recipe-image" src={recipe.image} width={600} height={400} alt="" unoptimized />
                   : <span className="recipe-fallback"><Utensils size={24} /> Voir la recette</span>}
+                {recipeCooking(recipe) === "Bosch Cookit" && <span className="cookit-badge"><span className="cookit-robot" aria-hidden="true" /> Cookit</span>}
               </button>
-              <div className="card-content"><span className="tag">{recipe.moment}</span><h2>{recipe.title}</h2>
+              <div className="card-content"><span className="tag">{recipeCategory(recipe)}</span><h2>{recipe.title}</h2>
                 <p className="muted small">{recipe.calories === null ? "Calories non renseignées" : `${recipe.calories} kcal / portion`} · {recipe.minutes} min</p>
                 <button className="button soft full" disabled={busy} onClick={() => selectRecipe(recipe)} aria-label={`Ajouter ${recipe.title}`}><Plus size={16} /> Ajouter</button>
               </div>
             </article>)}
           </div>
           {!visibleRecipes.length && weekly && (!weekly.enabled || !preparingWeek || weekly.recipes.length > 0) &&
-            <p className="empty">{(moment !== "Tous" || calories || time || vegetarian) ? "Aucun menu ne correspond à ces filtres." : "Aucune suggestion pour cette semaine."}</p>}
+            <p className="empty">{(category !== "Tous" || cooking || calories || time || vegetarian) ? "Aucun menu ne correspond à ces filtres." : "Aucune suggestion pour cette semaine."}</p>}
         </>}
 
         {page === "Produits" && <>
@@ -404,7 +461,8 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
 
     {recipeDetail && <Modal title={recipeDetail.recipe.title} onClose={() => setRecipeDetail(null)}>
       <div className="recipe-detail">
-        <p className="muted">{recipeDetail.moment} · {recipeDetail.portions} portions · {recipeDetail.recipe.minutes} min</p>
+        <p className="muted">{recipeCategory(recipeDetail.recipe)} · {recipeDetail.portions} portions · {recipeDetail.recipe.minutes} min
+          {recipeCooking(recipeDetail.recipe) && ` · ${recipeCooking(recipeDetail.recipe)}`}</p>
         <h3>Ingrédients</h3>
         <ul>{ingredientsFor([recipeDetail]).map(item => <li key={item.name + item.unit}>{quantity(item.quantity)} {item.unit} · {item.name}</li>)}</ul>
         <h3>Préparation</h3>
@@ -428,6 +486,7 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
           <label>Portions<input type="number" min="1" max="20" required value={selected.portions || ""} onChange={event => setSelected({ ...selected, portions: Number(event.target.value) })} /></label>
         </div>
         {error && <p role="alert" className="error">{error}</p>}
+        {loginRequired && <button type="button" className="button" onClick={reconnect}>Se reconnecter</button>}
         <button className="button primary full" disabled={busy}>Enregistrer dans la semaine</button>
       </form>
     </Modal>}

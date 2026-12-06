@@ -43,6 +43,7 @@ jobs:
             features=$(codex features list)
             printf "%s\n" "$features" | grep -q "^shell_tool "
             printf "%s\n" "$features" | grep -q "^unified_exec "
+            printf "%s\n" "$features" | grep -q "^image_generation "
           '
           cid=$(docker run -d frigolo:ci)
           cleanup() {
@@ -71,6 +72,7 @@ jobs:
             const weekly = await fetch(base + "/api/suggestions?week=2026-12-07");
             assert.equal(weekly.status, 200);
             assert.deepEqual((await weekly.json()).recipes, []);
+            assert.equal((await fetch(base + "/api/recipe-images/inconnue")).status, 404);
             const suggestions = await fetch(base + "/api/suggestions", {
               method: "POST", headers: {"Content-Type": "application/json"},
               body: JSON.stringify({moment:"Midi",maxCalories:null,maxMinutes:30,vegetarian:false,exclusions:""}),

@@ -4,9 +4,13 @@ import { DatabaseSync } from "node:sqlite";
 
 let database: DatabaseSync | undefined;
 
+export function dataDirectory() {
+  return resolve(/* turbopackIgnore: true */ process.env.FRIGOLO_DATA_DIR || "data");
+}
+
 export function db() {
   if (!database) {
-    const dir = resolve(/* turbopackIgnore: true */ process.env.FRIGOLO_DATA_DIR || "data");
+    const dir = dataDirectory();
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     database = new DatabaseSync(resolve(dir, "frigolo.sqlite"));
     database.exec(`
@@ -18,6 +22,11 @@ export function db() {
       CREATE TABLE IF NOT EXISTS weekly_menus (
         week TEXT PRIMARY KEY, completed_batches INTEGER NOT NULL, content TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS recipe_images (
+        id TEXT PRIMARY KEY, week TEXT NOT NULL, recipe TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending', retry_at INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS recipe_images_by_week ON recipe_images (week, status);
     `);
   }
   return database;
