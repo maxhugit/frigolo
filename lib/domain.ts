@@ -54,7 +54,7 @@ export type Product = Basket["products"][number];
 export type Versioned = { basket: Basket; revision: number };
 export const emptyBasket = (): Basket => ({ meals: [], products: [], validated: false, purchases: [] });
 
-export function ingredientsFor(meals: Meal[]) {
+export function ingredientsFor(meals: readonly Pick<Meal, "recipe" | "portions">[]) {
   const totals = new Map<string, Recipe["ingredients"][number]>();
   for (const { recipe, portions } of meals) {
     for (const ingredient of recipe.ingredients) {

@@ -50,9 +50,11 @@ input[type=checkbox]{accent-color:var(--accent);width:1.1rem;height:1.1rem}
 .surface{background:var(--paper);border:1px solid var(--border);border-radius:14px}
 .cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px}
 .card{overflow:hidden;display:grid;grid-template-rows:auto 1fr}
+.recipe-visual{display:block;width:100%;padding:0;border:0;background:var(--soft)}
+.recipe-visual:focus-visible{outline-offset:-3px}
 .recipe-image,.product-image,.recipe-fallback{display:block;width:100%;height:auto;aspect-ratio:1.5;object-fit:cover;background:var(--soft)}
 .product-image{object-fit:contain;background:#eef2f8}
-.recipe-fallback{display:grid;place-items:center;color:var(--accent)}
+.recipe-fallback{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:6px;color:var(--accent);font-size:.875rem}
 .card-content{min-width:0;padding:13px;display:grid;grid-template-rows:auto 1fr auto auto;gap:6px;justify-items:start}
 .card-content h2{font:650 1.05rem/1.2 system-ui,sans-serif;letter-spacing:-.015em}
 .tag{background:var(--soft);color:var(--accent);border-radius:15px;padding:2px 9px;font-size:.77rem}

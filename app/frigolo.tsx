@@ -8,6 +8,8 @@ import { sampleProducts } from "@/lib/catalogue";
 import { emptyBasket, euro, ingredientsFor, mondayInParis, moments, quantity, recipeSchema, relativeWeekLabel, shiftWeek, weeklyMenuCount, weekLabel, type Basket, type Meal, type Moment, type Product, type Suggestion, type Versioned } from "@/lib/domain";
 
 type PageName = "Menus" | "Produits" | "Commande" | "À cuisiner";
+type RecipeDetail = Omit<Meal, "id"> & { id?: string };
+const defaultPortions = 4;
 
 function Modal({ title, children, onClose, className = "" }: {
   title: string; children: ReactNode; onClose: () => void; className?: string;
@@ -79,7 +81,7 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
   const [dialog, setDialog] = useState<"import" | "product" | "generate" | null>(null);
   const [formError, setFormError] = useState("");
   const [mobileCart, setMobileCart] = useState(false);
-  const [recipeDetail, setRecipeDetail] = useState<Meal | null>(null);
+  const [recipeDetail, setRecipeDetail] = useState<RecipeDetail | null>(null);
   const [selected, setSelected] = useState<Meal | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -201,7 +203,7 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
     void save({ ...basket, products: list, validated: false }, delta > 0 ? "Produit ajouté au panier." : "");
   }
   function selectRecipe(recipe: Suggestion) {
-    setSelected({ id: crypto.randomUUID(), recipe: recipeSchema.parse(recipe), moment: recipe.moment, portions: 4 });
+    setSelected({ id: crypto.randomUUID(), recipe: recipeSchema.parse(recipe), moment: recipe.moment, portions: defaultPortions });
   }
   async function saveMeal(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -327,7 +329,11 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
           </p>}
           <div className="cards">
             {visibleRecipes.map((recipe, i) => <article className="surface card" key={recipe.title + i}>
-              {recipe.image ? <Image className="recipe-image" src={recipe.image} width={420} height={420} alt={recipe.title} /> : <div className="recipe-fallback"><Utensils size={24} /></div>}
+              <button type="button" className="recipe-visual" aria-label={`Voir la recette de ${recipe.title}`}
+                onClick={() => setRecipeDetail({ recipe, moment: recipe.moment, portions: defaultPortions })}>
+                {recipe.image ? <Image className="recipe-image" src={recipe.image} width={420} height={420} alt="" />
+                  : <span className="recipe-fallback"><Utensils size={24} /> Voir la recette</span>}
+              </button>
               <div className="card-content"><span className="tag">{recipe.moment}</span><h2>{recipe.title}</h2>
                 <p className="muted small">{recipe.calories === null ? "Calories non renseignées" : `${recipe.calories} kcal / portion`} · {recipe.minutes} min</p>
                 <button className="button soft full" disabled={busy} onClick={() => selectRecipe(recipe)} aria-label={`Ajouter ${recipe.title}`}><Plus size={16} /> Ajouter</button>
@@ -405,8 +411,10 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
         {recipeDetail.recipe.steps?.length ? <ol>{recipeDetail.recipe.steps.map((step, index) => <li key={index}>{step}</li>)}</ol>
           : <p>Aucune étape de préparation n’a été importée avec cette recette.</p>}
         {(() => {
-          const purchase = basket.purchases.find(item => item.meals.some(meal => meal.id === recipeDetail.id && !meal.done));
-          return purchase && <button className="button primary full" disabled={busy} onClick={() => void finishRecipe(purchase.id, recipeDetail.id)}><Check size={17} /> Marquer comme réalisé</button>;
+          const mealId = recipeDetail.id;
+          if (!mealId) return null;
+          const purchase = basket.purchases.find(item => item.meals.some(meal => meal.id === mealId && !meal.done));
+          return purchase && <button className="button primary full" disabled={busy} onClick={() => void finishRecipe(purchase.id, mealId)}><Check size={17} /> Marquer comme réalisé</button>;
         })()}
       </div>
     </Modal>}
