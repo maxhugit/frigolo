@@ -73,6 +73,9 @@ jobs:
             assert.equal(weekly.status, 200);
             assert.deepEqual((await weekly.json()).recipes, []);
             assert.equal((await fetch(base + "/api/recipe-images/inconnue")).status, 404);
+            const shopping = await fetch(base + "/api/courses");
+            assert.equal(shopping.status, 200);
+            assert.deepEqual((await shopping.json()).orders, []);
             const suggestions = await fetch(base + "/api/suggestions", {
               method: "POST", headers: {"Content-Type": "application/json"},
               body: JSON.stringify({moment:"Midi",maxCalories:null,maxMinutes:30,vegetarian:false,exclusions:""}),

@@ -20,12 +20,12 @@ npm run check
 
 ## Parcours
 
-- **Menus** · filtre les recettes par moment suggéré, calories, durée ou régime. Choisis ensuite le moment et les portions pour la semaine.
-- **Produits** · compare les conditionnements illustrés du catalogue de démonstration ou saisis un produit.
-- **Commande** · vérifie la liste consolidée, valide le panier, puis télécharge les courses. Après avoir passé commande, clique sur **Confirmer l’achat** pour enregistrer son contenu et remettre le panier courant à disposition.
+- **Menus** · filtre les recettes par catégorie, cuisson, calories, durée ou régime. Choisis ensuite le moment et les portions pour la semaine.
+- **Produits** · compare les conditionnements illustrés ou saisis un produit. Les favoris correspondant à la recherche passent en premier, suivis des produits déjà achetés.
+- **Commande** · vérifie la liste consolidée, valide le panier, puis télécharge les courses. **Confirmer l’achat** ajoute son contenu à l’historique, accessible depuis cet onglet quelle que soit la semaine sélectionnée.
 - **À cuisiner** · ouvre une recette achetée pour voir les quantités et la préparation. Marque-la comme réalisée pour la retirer des repas à faire. Les produits achetés restent consultables pour la semaine sélectionnée.
 
-La page Menus accepte aussi des recettes JSON via **Importer des recettes**. Elle affiche un exemple de format. Les quantités du JSON sont exprimées pour une portion. Les recettes ajoutées au panier sont conservées dans SQLite.
+La page Menus accepte aussi des recettes JSON via **Importer des recettes**. Elle indique le format attendu. Les quantités du JSON sont exprimées pour une portion. Les recettes ajoutées au panier sont conservées dans SQLite.
 
 ## Docker sur Unraid
 

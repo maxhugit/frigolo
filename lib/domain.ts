@@ -46,7 +46,8 @@ export function recipeCooking(recipe: Recipe): CookingMethod | undefined {
   return methods.find(([pattern]) => pattern.test(steps))?.[1];
 }
 
-const productSchema = z.object({
+export const productSchema = z.object({
+  id: z.string().min(1).max(100),
   name: z.string().trim().min(1).max(100),
   format: z.string().trim().min(1).max(60),
   units: z.number().int().min(1).max(99),
@@ -59,16 +60,15 @@ export const mealSchema = z.object({
   moment: z.enum(moments),
   portions: z.number().int().min(1).max(20),
 });
-const lineSchema = productSchema.extend({ id: z.string().min(1).max(100) });
 const purchaseSchema = z.object({
   id: z.uuid(),
   date: z.iso.datetime(),
   meals: z.array(mealSchema.extend({ done: z.boolean() })).max(60),
-  products: z.array(lineSchema).max(80),
+  products: z.array(productSchema).max(80),
 });
 export const basketSchema = z.object({
   meals: z.array(mealSchema).max(60),
-  products: z.array(lineSchema).max(80),
+  products: z.array(productSchema).max(80),
   validated: z.boolean(),
   purchases: z.array(purchaseSchema).max(30).default([]),
 });
@@ -76,7 +76,18 @@ export type Basket = z.infer<typeof basketSchema>;
 export type Meal = Basket["meals"][number];
 export type Product = Basket["products"][number];
 export type Versioned = { basket: Basket; revision: number };
+export type OrderHistoryEntry = { week: string } & Basket["purchases"][number];
+export type ShoppingHistory = { favorites: Product[]; purchased: Product[]; orders: OrderHistoryEntry[]; nextOffset: number | null };
 export const emptyBasket = (): Basket => ({ meals: [], products: [], validated: false, purchases: [] });
+
+export function productKey(product: Pick<Product, "name" | "format">) {
+  const normalize = (text: string) => text.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase("fr");
+  return JSON.stringify([normalize(product.name), normalize(product.format)]);
+}
+
+export function productSearchText(text: string) {
+  return text.toLocaleLowerCase("fr").normalize("NFD").replace(/\p{M}/gu, "");
+}
 
 export function ingredientsFor(meals: readonly Pick<Meal, "recipe" | "portions">[]) {
   const totals = new Map<string, Recipe["ingredients"][number]>();

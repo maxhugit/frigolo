@@ -27,6 +27,9 @@ export function db() {
         status TEXT NOT NULL DEFAULT 'pending', retry_at INTEGER NOT NULL DEFAULT 0
       );
       CREATE INDEX IF NOT EXISTS recipe_images_by_week ON recipe_images (week, status);
+      CREATE TABLE IF NOT EXISTS favorite_products (
+        key TEXT PRIMARY KEY, content TEXT NOT NULL
+      );
     `);
   }
   return database;
