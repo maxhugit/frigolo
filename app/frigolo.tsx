@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Image from "next/image";
 import { ArrowDownToLine, ArrowRight, BookOpen, CalendarDays, Check, ChevronLeft, ChevronRight, Plus, Search, ShoppingBag, ShoppingBasket, Sparkles, Utensils, X } from "lucide-react";
 import { z } from "zod";
@@ -86,6 +86,11 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
   const [pending, setPending] = useState(false);
   const saving = useRef(false);
   const desktopCart = useRef<HTMLElement>(null);
+  const lastWeek = shiftWeek(currentWeek, 4 * 7);
+  const changeWeek = useCallback((next: string) => {
+    if (saving.current || next === week || next < currentWeek || next > lastWeek) return;
+    setStored(null); setWeek(next); setError(""); setNotice("");
+  }, [week, currentWeek, lastWeek]);
 
   useEffect(() => {
     if ("serviceWorker" in navigator && window.isSecureContext && process.env.NODE_ENV === "production") {
@@ -103,6 +108,11 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
       window.clearInterval(calendarTimer);
     };
   }, []);
+
+  useEffect(() => {
+    if (!pending && week < currentWeek) changeWeek(currentWeek);
+    if (!pending && week > lastWeek) changeWeek(lastWeek);
+  }, [changeWeek, currentWeek, lastWeek, pending, week]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -159,10 +169,6 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
   const products = sampleProducts.filter(product => `${product.name} ${product.format}`.toLocaleLowerCase("fr").includes(query));
 
   function navigate(next: PageName) { setPage(next); setMobileCart(false); }
-  function changeWeek(next: string) {
-    if (saving.current || next === week) return;
-    setStored(null); setWeek(next); setError(""); setNotice("");
-  }
   async function save(next: Basket, message = "") {
     if (!stored || saving.current) return false;
     saving.current = true;
@@ -270,7 +276,7 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
       <button className="brand" onClick={() => navigate("Menus")}><span><Utensils size={21} /></span>Frigolo</button>
       <div className="header-controls">
         <div className="week-controls">
-          <button className="icon-button" disabled={pending} aria-label="Semaine précédente" onClick={() => changeWeek(shiftWeek(week, -7))}><ChevronLeft size={17} /></button>
+          <button className="icon-button" disabled={pending || week <= currentWeek} aria-label="Semaine précédente" onClick={() => changeWeek(shiftWeek(week, -7))}><ChevronLeft size={17} /></button>
           <button type="button" className="week-display" aria-label="Revenir à cette semaine"
             disabled={pending || week === currentWeek} onClick={() => changeWeek(currentWeek)}>
             <CalendarDays size={16} />
@@ -279,7 +285,7 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
               <span>{weekLabel(week)}</span>
             </span>
           </button>
-          <button className="icon-button" disabled={pending} aria-label="Semaine suivante" onClick={() => changeWeek(shiftWeek(week, 7))}><ChevronRight size={17} /></button>
+          <button className="icon-button" disabled={pending || week >= lastWeek} aria-label="Semaine suivante" onClick={() => changeWeek(shiftWeek(week, 7))}><ChevronRight size={17} /></button>
         </div>
         <button className="button header-basket" onClick={() => window.matchMedia("(max-width: 720px)").matches ? setMobileCart(true) : desktopCart.current?.focus()}><ShoppingBasket size={18} />Panier <span>{count}</span></button>
       </div>
