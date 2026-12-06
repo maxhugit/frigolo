@@ -532,8 +532,8 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
   return <div className="app">
     <header className="top"><div className="top-inner">
       <button className="brand" onClick={() => navigate("Menus")}><Image src="/icon-192.png?v=2" width={39} height={39} alt="" unoptimized />Frigolo</button>
-      <div className="header-controls">
-        {page !== "Commande" && <div className="week-controls">
+      {page !== "Commande" && <div className="header-controls">
+        <div className="week-controls">
           <button className="icon-button" disabled={pending || week <= currentWeek} aria-label="Semaine précédente" onClick={() => changeWeek(shiftWeek(week, -7))}><ChevronLeft size={17} /></button>
           <button type="button" className="week-display" aria-label="Revenir à cette semaine" title="Revenir à cette semaine"
             disabled={pending || week === currentWeek} onClick={() => changeWeek(currentWeek)}>
@@ -544,9 +544,9 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
             </span>
           </button>
           <button className="icon-button" disabled={pending || week >= lastWeek} aria-label="Semaine suivante" onClick={() => changeWeek(shiftWeek(week, 7))}><ChevronRight size={17} /></button>
-        </div>}
+        </div>
         <button className="button header-basket" aria-label={`Panier, ${count} éléments`} aria-haspopup="dialog" onClick={() => setCartOpen(true)}><ShoppingBasket size={18} /><span className="basket-label">Panier</span><span className="basket-count">{count}</span></button>
-      </div>
+      </div>}
     </div></header>
     <nav className="nav" aria-label="Sections"><div className="nav-inner">
       {([["Menus", BookOpen], ["Produits", Search], ["Commande", ShoppingBag], ["À cuisiner", Utensils]] as const).map(([name, Icon]) =>
@@ -772,7 +772,7 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
         })()}
       </div>
     </Modal>}
-    {cartOpen && <Modal title="Panier de la semaine" onClose={() => setCartOpen(false)}>{panel}</Modal>}
+    {cartOpen && page !== "Commande" && <Modal title="Panier de la semaine" onClose={() => setCartOpen(false)}>{panel}</Modal>}
     {selected && <Modal title={basket.meals.some(meal => meal.id === selected.id) ? "Modifier le repas" : "Ajouter au panier"} onClose={() => { if (!pending) setSelected(null); }}>
       <form className="dialog-form" onSubmit={saveMeal}>
         <p>{selected.recipe.title}</p>
