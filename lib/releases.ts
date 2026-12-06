@@ -1,0 +1,22 @@
+export const releases = [
+  {
+    version: "0.2.0",
+    date: "6 décembre 2026",
+    changes: [
+      "Version, journal des mises à jour et état de la connexion Auchan dans la barre du bas.",
+      "En-tête et onglets fixes pendant le défilement.",
+      "Catalogue Auchan paginé, avec tri par pertinence, prix, prix à l’unité de mesure et délai de livraison.",
+      "Onglet ouvert conservé après actualisation et panier accessible depuis son bouton.",
+      "Commandes récentes, liste de courses à cocher et transfert du panier vers Auchan.",
+      "La confirmation d’un achat ajoute les recettes dans À cuisiner.",
+    ],
+  },
+  {
+    version: "0.1.0",
+    changes: [
+      "Menus hebdomadaires, recettes et panier de la semaine.",
+      "Recherche dans le catalogue Auchan Épagny, avec les favoris en premier.",
+      "Reconnexion Auchan avec saisie du code de vérification dans Frigolo.",
+    ],
+  },
+];

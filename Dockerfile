@@ -23,6 +23,8 @@ COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build --chown=node:node /app/public ./public
 COPY --from=build --chown=node:node /app/node_modules/playwright-core ./node_modules/playwright-core
 COPY --chown=node:node scripts/auchan-login.mjs ./scripts/auchan-login.mjs
+ARG FRIGOLO_REVISION
+ENV FRIGOLO_REVISION=${FRIGOLO_REVISION}
 USER node
 EXPOSE 3000
 CMD ["node", "server.js"]

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { auchanConfig, AuchanSessionError, AuchanVerificationError, maxAuchanPage, searchAuchan } from "@/lib/auchan";
 import { submitAuchanCode } from "@/lib/auchan-session";
 import { carrefourConfig, searchCarrefour } from "@/lib/carrefour";
+import { productSorts, type ProductSort } from "@/lib/catalogue";
 
 export const runtime = "nodejs";
 const headers = { "Cache-Control": "no-store" };
@@ -9,7 +10,9 @@ const headers = { "Cache-Control": "no-store" };
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const keyword = (params.get("q") ?? "").trim();
+  const sort = params.get("sort") ?? "relevance";
   if (keyword.length > 100) return Response.json({ error: "Recherche trop longue." }, { status: 400, headers });
+  if (!Object.hasOwn(productSorts, sort)) return Response.json({ error: "Tri invalide." }, { status: 400, headers });
   let merchant = "Carrefour";
   try {
     if (process.env.AUCHAN_SELLER_ID) merchant = "Auchan";
@@ -19,7 +22,7 @@ export async function GET(request: Request) {
       if (!Number.isInteger(page) || page < 1 || page > maxAuchanPage) {
         return Response.json({ error: "Page de recherche invalide." }, { status: 400, headers });
       }
-      const result = keyword.length >= 2 ? await searchAuchan(auchan, keyword, page, request.signal)
+      const result = keyword.length >= 2 ? await searchAuchan(auchan, keyword, page, request.signal, sort as ProductSort)
         : { products: [], nextPage: null };
       return Response.json({
         source: "auchan", store: auchan.store, service: "LAD", ...result,

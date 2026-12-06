@@ -4,15 +4,23 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import Image from "next/image";
 import { ArrowRight, BookOpen, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Plus, Search, ShoppingBag, ShoppingBasket, Sparkles, Star, Utensils, X } from "lucide-react";
 import { z } from "zod";
-import { sampleProducts, type AuchanVerification, type CatalogueResult, type ProductListing } from "@/lib/catalogue";
+import { compareProducts, productSorts, sampleProducts, type AuchanVerification, type CatalogueResult, type ProductListing, type ProductSort } from "@/lib/catalogue";
 import { cookingMethods, emptyBasket, euro, ingredientsFor, mealCategories, mealSchema, mondayInParis, mondaySchema, moments, productIdentity, productSearchText, quantity, recipeCategory, recipeCooking, recipeSchema, relativeWeekLabel, sameProduct, shiftWeek, suggestionSchema, weeklyMenuCount, weekLabel, type Basket, type CookingMethod, type Meal, type MealCategory, type Moment, type Product, type ShoppingHistory, type Suggestion, type Versioned } from "@/lib/domain";
 
 import { Commandes } from "./commandes";
 import { frigoloTabs, type FrigoloTab } from "@/lib/navigation";
+import { releases } from "@/lib/releases";
 type RecipeDetail = Omit<Meal, "id"> & { id?: string };
 const defaultPortions = 4;
 const mealDraftKey = "frigolo-meal-draft";
 const mealDraftSchema = z.object({ week: mondaySchema, meal: mealSchema });
+const auchanStatusLabels = {
+  checking: "Vérification Auchan…",
+  connected: "Auchan connecté",
+  expired: "Auchan à reconnecter",
+  unconfigured: "Auchan non configuré",
+  unavailable: "Auchan indisponible",
+} as const;
 
 function requiresLogin(response: Response) {
   return response.type === "opaqueredirect" || response.status === 401 || response.status === 403;
@@ -66,12 +74,16 @@ function BasketPanel({ basket, week, pending, edit, remove, adjust, navigate }: 
   </>;
 }
 
-export function Frigolo({ thisWeek, initialWeek, initialTab }: { thisWeek: string; initialWeek: string; initialTab: FrigoloTab }) {
+export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
+  thisWeek: string; initialWeek: string; initialTab: FrigoloTab; release: string;
+}) {
   const [week, setWeek] = useState(initialWeek);
   const [currentWeek, setCurrentWeek] = useState(thisWeek);
   const [stored, setStored] = useState<Versioned | null>(null);
   const [retry, setRetry] = useState(0);
   const [page, setPage] = useState<FrigoloTab>(initialTab);
+  const [releaseOpen, setReleaseOpen] = useState(false);
+  const [auchanStatus, setAuchanStatus] = useState<keyof typeof auchanStatusLabels>("checking");
   const [categories, setCategories] = useState<MealCategory[]>([]);
   const [cooking, setCooking] = useState<CookingMethod | "">("");
   const [calories, setCalories] = useState("");
@@ -82,6 +94,7 @@ export function Frigolo({ thisWeek, initialWeek, initialTab }: { thisWeek: strin
   const hasSearch = searchTerm.length >= 2;
   const [catalogue, setCatalogue] = useState<CatalogueResult | null>(null);
   const [cataloguePage, setCataloguePage] = useState(1);
+  const [catalogueSort, setCatalogueSort] = useState<ProductSort>("relevance");
   const [catalogueBusy, setCatalogueBusy] = useState(false);
   const [catalogueError, setCatalogueError] = useState("");
   const [catalogueRetry, setCatalogueRetry] = useState(0);
@@ -109,6 +122,7 @@ export function Frigolo({ thisWeek, initialWeek, initialTab }: { thisWeek: strin
   const [loginRequired, setLoginRequired] = useState(false);
   const [pending, setPending] = useState(false);
   const saving = useRef(false);
+  const scrollArea = useRef<HTMLElement>(null);
   const lastWeek = shiftWeek(currentWeek, 4 * 7);
   const changeWeek = useCallback((next: string) => {
     if (saving.current || next === week || next < currentWeek || next > lastWeek) return;
@@ -144,6 +158,38 @@ export function Frigolo({ thisWeek, initialWeek, initialTab }: { thisWeek: strin
     if (!pending && week < currentWeek && page !== "À cuisiner" && page !== "Commande") changeWeek(currentWeek);
     if (!pending && week > lastWeek) changeWeek(lastWeek);
   }, [changeWeek, currentWeek, lastWeek, page, pending, week]);
+
+  useEffect(() => {
+    scrollArea.current?.scrollTo(0, 0);
+  }, [page]);
+
+  useEffect(() => {
+    const lifetime = new AbortController();
+    let checking = false;
+    async function check() {
+      if (checking || document.hidden) return;
+      checking = true;
+      try {
+        const response = await fetch("/api/auchan/session", {
+          cache: "no-store", signal: lifetime.signal, redirect: "manual",
+        });
+        const { status } = await response.json();
+        if (!lifetime.signal.aborted) {
+          setAuchanStatus(status === "connected" || status === "expired" || status === "unconfigured" ? status : "unavailable");
+        }
+      } catch {
+        if (!lifetime.signal.aborted) setAuchanStatus("unavailable");
+      } finally { checking = false; }
+    }
+    void check();
+    const interval = window.setInterval(check, 60_000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      lifetime.abort();
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [catalogueRetry]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -194,10 +240,11 @@ export function Frigolo({ thisWeek, initialWeek, initialTab }: { thisWeek: strin
     setCatalogueBusy(true); setCatalogueError("");
     const timer = setTimeout(async () => {
       try {
-        const params = new URLSearchParams({ q: searchTerm, page: String(cataloguePage) });
+        const params = new URLSearchParams({ q: searchTerm, page: String(cataloguePage), sort: catalogueSort });
         const response = await fetch(`/api/catalogue?${params}`, {
           cache: "no-store", signal: controller.signal, redirect: "manual",
         });
+        if (controller.signal.aborted) return;
         if (requiresLogin(response)) {
           setLoginRequired(true);
           setError("Ta session Frigolo a expiré. Reconnecte-toi pour chercher des produits.");
@@ -220,11 +267,7 @@ export function Frigolo({ thisWeek, initialWeek, initialTab }: { thisWeek: strin
         if (!controller.signal.aborted) {
           setVerification(null);
           setShowVerification(false);
-          setCatalogue(previous => {
-            if (cataloguePage === 1 || previous?.source !== "auchan" || result.source !== "auchan") return result;
-            const products = new Map([...previous.products, ...result.products].map(product => [product.id, product]));
-            return { ...result, products: [...products.values()] };
-          });
+          setCatalogue(result);
         }
       } catch {
         if (!controller.signal.aborted) setCatalogueError("Le catalogue est indisponible.");
@@ -233,7 +276,7 @@ export function Frigolo({ thisWeek, initialWeek, initialTab }: { thisWeek: strin
       }
     }, 350);
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [page, hasSearch, searchTerm, cataloguePage, catalogueRetry]);
+  }, [page, hasSearch, searchTerm, cataloguePage, catalogueSort, catalogueRetry]);
 
   const preparingWeek = week === currentWeek || week === shiftWeek(currentWeek, 7);
   useEffect(() => {
@@ -282,21 +325,38 @@ export function Frigolo({ thisWeek, initialWeek, initialTab }: { thisWeek: strin
   const demo = catalogue?.source === "demo";
   const liveCatalogue = catalogue && catalogue.source !== "demo" ? catalogue : null;
   const nextCataloguePage = catalogue?.source === "auchan" ? catalogue.nextPage : null;
+  const isPaginated = cataloguePage > 1 || nextCataloguePage !== null;
   const demoProducts = demo ? sampleProducts.filter(product => {
     const label = productSearchText(`${product.name} ${product.format}`);
     return query.every(word => label.includes(word));
   }).map(product => ({ ...product, units: 1 })) : [];
   const products: ProductListing[] = hasSearch ? [...(liveCatalogue?.products ?? demoProducts)] : [];
-  products.sort((a, b) => Number(Boolean(favoriteFor(b))) - Number(Boolean(favoriteFor(a))) ||
-    Number(Boolean(wasPurchased(b))) - Number(Boolean(wasPurchased(a))));
+  products.sort((a, b) => catalogueSort === "relevance"
+    ? Number(Boolean(favoriteFor(b))) - Number(Boolean(favoriteFor(a))) ||
+      Number(Boolean(wasPurchased(b))) - Number(Boolean(wasPurchased(a)))
+    : compareProducts(a, b, catalogueSort));
+
+  function loadCataloguePage(number: number, searching = hasSearch) {
+    setCatalogue(null);
+    setCataloguePage(number);
+    setCatalogueError("");
+    setCatalogueBusy(searching);
+    scrollArea.current?.scrollTo(0, 0);
+  }
 
   function changeSearch(value: string) {
     setSearch(value);
-    if (value.trim() === searchTerm) return;
-    setCatalogue(null);
-    setCataloguePage(1);
-    setCatalogueError("");
-    setCatalogueBusy(value.trim().length >= 2);
+    if (value.trim() !== searchTerm) loadCataloguePage(1, value.trim().length >= 2);
+  }
+
+  function cataloguePagination(label: string) {
+    return <nav className="catalogue-pagination" aria-label={label}>
+      <button type="button" className="icon-button" disabled={catalogueBusy || cataloguePage === 1}
+        aria-label="Page précédente" onClick={() => loadCataloguePage(cataloguePage - 1)}><ChevronLeft size={18} /></button>
+      <span className="muted small" aria-current="page">Page {cataloguePage}</span>
+      <button type="button" className="icon-button" disabled={catalogueBusy || nextCataloguePage === null}
+        aria-label="Page suivante" onClick={() => { if (nextCataloguePage !== null) loadCataloguePage(nextCataloguePage); }}><ChevronRight size={18} /></button>
+    </nav>;
   }
 
   const navigate = useCallback((next: FrigoloTab) => {
@@ -483,7 +543,8 @@ export function Frigolo({ thisWeek, initialWeek, initialTab }: { thisWeek: strin
         <button key={name} aria-current={page === name ? "page" : undefined} onClick={() => navigate(name)}><Icon size={17} />{name}</button>)}
     </div></nav>
 
-    <main className={page === "Commande" ? "layout orders-page" : "layout"}>
+    <main className="app-content" ref={scrollArea} tabIndex={0} aria-label={page}>
+      <div className={page === "Commande" ? "layout orders-page" : "layout"}>
       <section className="main-panel" aria-label={page}>
         {error && !selected && <div className="feedback error" role="alert">{error}
           {loginRequired ? <button className="text-button" onClick={reconnect}>Se reconnecter</button>
@@ -541,13 +602,28 @@ export function Frigolo({ thisWeek, initialWeek, initialTab }: { thisWeek: strin
         </>}
 
         {page === "Produits" && <>
-          <label className="search"><Search size={20} /><span className="sr-only">Rechercher un produit</span><input type="search" maxLength={100} value={search} onChange={event => changeSearch(event.target.value)} placeholder="Lait, pommes, lessive…" /></label>
+          <div className="catalogue-toolbar">
+            <label className="search"><Search size={20} /><span className="sr-only">Rechercher un produit</span><input type="search" maxLength={100} value={search} onChange={event => changeSearch(event.target.value)} placeholder="Lait, pommes, lessive…" /></label>
+            <select aria-label="Trier les produits" value={catalogueSort} onChange={event => {
+              setCatalogueSort(event.target.value as ProductSort);
+              loadCataloguePage(1);
+            }}>
+              {Object.entries(productSorts).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
+            </select>
+          </div>
           {hasSearch && verification && !showVerification && <button type="button" className="button" onClick={() => setShowVerification(true)}>Saisir le code Auchan</button>}
           {demo && <p className="muted small">Catalogue de démonstration</p>}
           {catalogueError && <p className="feedback error" role="alert">{catalogueError}
             <button type="button" className="text-button" onClick={() => setCatalogueRetry(value => value + 1)}>Réessayer</button>
           </p>}
-          {hasSearch && !catalogueError && <p className="muted small results" aria-live="polite">{catalogueBusy ? "Recherche en cours…" : `${products.length} produit${products.length !== 1 ? "s" : ""}`}</p>}
+          {hasSearch && <div className="catalogue-results">
+            {!catalogueError && <p className="muted small results" aria-live="polite">{catalogueBusy ? "Recherche en cours…" : `${products.length} produit${products.length !== 1 ? "s" : ""}`}</p>}
+            {isPaginated && cataloguePagination("Pages de résultats")}
+          </div>}
+          {!catalogueBusy && catalogue?.source === "auchan" && catalogue.sortScope === "page" &&
+            <p className="muted small results">{catalogueSort === "delivery"
+              ? "Tri sur cette page selon les délais indiqués par Auchan. Délais inconnus en dernier."
+              : "Tri sur cette page."}</p>}
           <div className="cards">
             {products.map(product => {
               const isFavorite = Boolean(favoriteFor(product));
@@ -572,8 +648,8 @@ export function Frigolo({ thisWeek, initialWeek, initialTab }: { thisWeek: strin
               </article>;
             })}
           </div>
-          {hasSearch && nextCataloguePage && !catalogueBusy && !catalogueError &&
-            <button type="button" className="button" onClick={() => setCataloguePage(nextCataloguePage)}>Charger plus de produits</button>}
+          {hasSearch && isPaginated && products.length > 0 && !catalogueBusy && !catalogueError &&
+            <div className="catalogue-bottom">{cataloguePagination("Pages en bas des résultats")}</div>}
           {!products.length && !catalogueBusy && !catalogueError && <p className="empty">
             {!hasSearch
               ? "Saisis au moins deux caractères pour chercher dans le catalogue."
@@ -603,7 +679,27 @@ export function Frigolo({ thisWeek, initialWeek, initialTab }: { thisWeek: strin
           </details>}
         </>}
       </section>
+      </div>
     </main>
+    <footer className="app-footer">
+      <div className="footer-inner">
+        <button type="button" className="text-button app-version" aria-haspopup="dialog"
+          onClick={() => setReleaseOpen(true)} title="Journal des mises à jour">Frigolo {release}</button>
+        <span className="auchan-status" data-status={auchanStatus} role="status">
+          <span aria-hidden="true" />{auchanStatusLabels[auchanStatus]}
+        </span>
+      </div>
+    </footer>
+
+    {releaseOpen && <Modal title="Journal des mises à jour" onClose={() => setReleaseOpen(false)}>
+      <div className="release-notes">
+        {releases.map(entry => <section key={entry.version}>
+          <h3>Version {entry.version}</h3>
+          {entry.date && <p className="muted small">{entry.date}</p>}
+          <ul>{entry.changes.map(change => <li key={change}>{change}</li>)}</ul>
+        </section>)}
+      </div>
+    </Modal>}
 
     {recipeDetail && <Modal title={recipeDetail.recipe.title} onClose={() => setRecipeDetail(null)}>
       <div className="recipe-detail">

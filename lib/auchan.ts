@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { load } from "cheerio";
-import type { AuchanVerification, ProductListing } from "./catalogue";
+import { compareProducts, productSortValue, type AuchanVerification, type ProductListing, type ProductSort } from "./catalogue";
 import { startAuchanLogin } from "./auchan-session";
 
 const origin = "https://www.auchan.fr";
@@ -122,6 +122,7 @@ async function searchPage(url: URL, cookie: string, signal: AbortSignal) {
 
   // Some keywords lead to a category and the partial response has an empty body.
   const page = url.searchParams.get("page");
+  const sort = url.searchParams.get("sort");
   let destination = url;
   for (let redirects = 0; redirects < 4; redirects++) {
     const response = await get(destination, cookie, "text/html", signal, false);
@@ -132,18 +133,23 @@ async function searchPage(url: URL, cookie: string, signal: AbortSignal) {
     const next = new URL(location, destination);
     if (next.origin !== origin || next.username || next.password || !/^\/(?:[\w%-]+\/)*ca-n\d+\/?$/i.test(next.pathname)) break;
     if (page) next.searchParams.set("page", page);
+    if (sort) next.searchParams.set("sort", sort);
     destination = next;
   }
   throw Error("Recherche Auchan indisponible.");
 }
 
-async function authenticated(cookie: string) {
-  if (confirmed?.cookie === cookie && Date.now() < confirmed.until) return true;
+async function authenticated(cookie: string, verifyNow = false) {
+  if (!verifyNow && confirmed?.cookie === cookie && Date.now() < confirmed.until) return true;
   const response = await get(new URL("/client/accueil", origin), cookie, "text/html");
-  if (response.status === 403 || response.status === 429) throw Error("Accès Auchan indisponible.");
+  if (response.status === 403 || response.status === 429 || response.status >= 500) {
+    await response.body?.cancel();
+    throw Error("Accès Auchan indisponible.");
+  }
   const ok = response.ok && /class="[^"]*\bicon-account\b[^"]*\bisLogged\b/.test(await response.text());
   if (!response.ok) await response.body?.cancel();
   if (ok) confirmed = { cookie, until: Date.now() + 5 * 60_000 };
+  else if (confirmed?.cookie === cookie) confirmed = undefined;
   return ok;
 }
 
@@ -163,23 +169,51 @@ export async function auchanSession(config: Config) {
   return saved && await authenticated(saved) ? saved : await renew(config);
 }
 
-export async function searchAuchan(config: Config, keyword: string, firstPage: number, signal: AbortSignal) {
+export async function savedAuchanStatus() {
+  const config = auchanConfig();
+  if (!config) return "unconfigured";
+  try {
+    const cookie = await cookieFrom(join(config.sessionDir, "session.cookie")) ?? await cookieFrom(config.seedFile);
+    return cookie && await authenticated(cookie, true) ? "connected" : "expired";
+  } catch (error) {
+    if (error instanceof AuchanSessionError) return "expired";
+    throw error;
+  }
+}
+
+const merchantSort = { price_asc: "asc_price_pos", price_desc: "desc_price_pos", unit_price: "asc_unitprice_pos" } as const;
+export async function searchAuchan(config: Config, keyword: string, firstPage: number, signal: AbortSignal, sort?: ProductSort) {
   const cookie = await auchanSession(config);
   const url = new URL("/recherche", origin);
   url.searchParams.set("text", keyword);
+  const nativeSort = sort === "price_asc" || sort === "price_desc" || sort === "unit_price" ? merchantSort[sort] : null;
+  if (nativeSort) url.searchParams.set("sort", nativeSort);
   const searchSignal = AbortSignal.any([signal, AbortSignal.timeout(9000)]);
   const products = new Map<string, ProductListing>();
-  const lastPage = Math.min(firstPage + 3, maxAuchanPage);
+  const lastPage = Math.min(firstPage + (sort ? 0 : 3), maxAuchanPage);
+  let sortScope: "page" | "catalogue" = sort === "delivery" ? "page" : "catalogue";
+  function result(nextPage: number | null) {
+    const items = [...products.values()];
+    if (sort && sort !== "relevance") items.sort((a, b) => compareProducts(a, b, sort));
+    return { products: items, nextPage, sortScope };
+  }
   for (let page = firstPage; page <= lastPage; page++) {
     if (page > 1) url.searchParams.set("page", String(page));
     try {
-      const result = parseAuchanPage(await searchPage(url, cookie, searchSignal), config.sellerId);
-      for (const product of result.products) products.set(product.id, product);
-      if (!result.hasNextPage || page === maxAuchanPage) return { products: [...products.values()], nextPage: null };
+      const html = await searchPage(url, cookie, searchSignal);
+      const listing = parseAuchanPage(html, config.sellerId);
+      if (sort && nativeSort) {
+        const comparable = listing.products.filter(item => productSortValue(item, sort) !== null);
+        if (comparable.some((item, index) => index > 0 && compareProducts(comparable[index - 1], item, sort) > 0)) {
+          sortScope = "page";
+        }
+      }
+      for (const product of listing.products) products.set(product.id, product);
+      if (!listing.hasNextPage || page === maxAuchanPage) return result(null);
     } catch (error) {
       if (page === firstPage) throw error;
-      return { products: [...products.values()], nextPage: page };
+      return result(page);
     }
   }
-  return { products: [...products.values()], nextPage: lastPage + 1 };
+  return result(lastPage + 1);
 }
