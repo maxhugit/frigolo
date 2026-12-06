@@ -477,6 +477,11 @@ dialog::backdrop{background:var(--scrim)}
 .batch-clocks .batch-clock{flex:0 0 auto;max-width:min(310px,80vw)}
 .batch-clock>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .batch-clock[data-expired]{color:var(--warning);background:var(--warning-bg)}
+.batch-advice{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px 14px;padding:8px clamp(12px,4vw,36px);background:var(--soft);border-bottom:1px solid var(--border);font-size:.86rem}
+.batch-advice[data-check]{background:var(--warning-bg);color:var(--warning)}
+.batch-advice>div{min-width:0;overflow-wrap:anywhere}
+.batch-advice>.button{flex:none;font-size:.81rem}
+.batch-advice-step{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 .batch-meal,.batch-shared{padding:12px}
 .batch-meal{display:grid;min-width:0;gap:10px}
 .batch-meal-heading{display:grid;grid-template-columns:64px minmax(0,1fr);gap:10px;align-items:center}
@@ -496,4 +501,6 @@ dialog::backdrop{background:var(--scrim)}
   .cooking-day :is(.cooking-card,.cooking-card-recipe){display:grid;gap:8px}
   .cooking-day .cooking-photo{width:100%;height:clamp(150px,55vw,210px)}
   .cooking-day :is(.cooking-card-action,.cooking-done){justify-self:end}
+  .batch-advice{flex-wrap:wrap}
+  .batch-advice>.button{min-height:44px}
 }

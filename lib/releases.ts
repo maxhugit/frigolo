@@ -1,5 +1,10 @@
 export const releases = [
   {
+    version: "0.3.19",
+    date: "6 décembre 2026",
+    changes: ["Batch cooking suggère par quel plat commencer, quoi préparer pendant un minuteur et quand revenir vérifier une cuisson."],
+  },
+  {
     version: "0.3.18",
     date: "6 décembre 2026",
     changes: ["Sélecteur de jour fixe en haut de la liste À cuisiner sur téléphone.",

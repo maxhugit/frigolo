@@ -1,8 +1,9 @@
 "use client";
 
-import { ArrowLeft, Check, ChefHat, Timer } from "lucide-react";
+import { ArrowDown, ArrowLeft, Check, ChefHat, Timer } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
+import { nextCookingStep, suggestBatchStep, type BatchSuggestion } from "@/lib/batch-cooking";
 import { cookingDateLabel, cookingDayName, cookingMealKey, type CookingChange, type CookingMeal } from "@/lib/cooking-planner";
 import { ingredientKey, ingredientsFor, moments, quantity, recipeCooking, shiftWeek } from "@/lib/domain";
 import { CookingMealImage, CookingSteps } from "./cooking-recipe";
@@ -38,6 +39,47 @@ function timerLabel(ms: number) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
+function recipeDuration(seconds: number) {
+  const rounded = Math.ceil(seconds);
+  const hours = Math.floor(rounded / 3600);
+  const minutes = Math.floor(rounded % 3600 / 60);
+  const rest = rounded % 60;
+  return [hours && `${hours} h`, minutes && `${minutes} min`, rest && `${rest} s`].filter(Boolean).join(" ");
+}
+
+function showMeal(item: CookingMeal, nextStep = false) {
+  const id = cookingMealKey(item);
+  const meal = document.getElementById(`batch-${id}`);
+  const target = nextStep ? meal?.querySelector(".batch-next") ?? meal : meal;
+  target?.scrollIntoView({ block: "start" });
+}
+
+function BatchAdvice({ advice }: { advice: BatchSuggestion }) {
+  if (!("step" in advice)) {
+    const checking = advice.kind === "check";
+    return <aside className="batch-advice" data-check={checking || undefined} aria-label="Conseil de la séance">
+      <div role="status"><strong>{checking ? "Minuteur terminé, vérifie le plat" : "Prochaine vérification"}</strong>
+        <p>{advice.timing.meal.recipe.title}</p></div>
+      <button type="button" className="button" onClick={() => showMeal(advice.timing)}>Voir le plat <ArrowDown size={16} aria-hidden="true" /></button>
+    </aside>;
+  }
+  const { step } = advice;
+  const reason = advice.kind === "parallel" ? `Pendant le minuteur de ${advice.timing.meal.recipe.title}`
+    : "Commence par ce plat";
+  const detail = advice.kind === "parallel"
+    ? advice.seconds && recipeDuration(advice.seconds)
+    : advice.cooking
+      ? `${advice.cooking.index === step.index ? "Cuisson" : "Cuisson à préparer"} · ${recipeDuration(advice.cooking.seconds)}`
+      : `${step.item.meal.recipe.minutes} min pour la recette`;
+  return <aside className="batch-advice" aria-label="Conseil de la séance">
+    <div role="status"><strong>{reason}</strong>
+      <p>{step.item.meal.recipe.title}{detail && ` · ${detail}`}</p>
+      <p className="batch-advice-step">Étape {step.index + 1} · {step.text}</p>
+    </div>
+    <button type="button" className="button" onClick={() => showMeal(step.item, true)}>Voir l’étape <ArrowDown size={16} aria-hidden="true" /></button>
+  </aside>;
+}
+
 function sharedIngredients(items: CookingMeal[]) {
   const uses = new Map<string, number>();
   const meals = items.map(item => item.meal);
@@ -59,7 +101,7 @@ function BatchMeal({ entry, busy, timer, startTimer, stopTimer, change }: {
   const cooking = recipeCooking(meal.recipe);
   const done = progress.status === "done";
   const steps = meal.recipe.steps ?? [];
-  const next = steps.findIndex((_, index) => !progress.checked.includes(index));
+  const next = nextCookingStep(entry);
 
   function timeMeal(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -126,6 +168,7 @@ export function BatchCooking({ meals, today, busy, error, close, change }: {
   const timed = selected.filter(item => item.progress.status === "todo" && session.timers[cookingMealKey(item)] !== undefined);
   const expired = timed.filter(item => session.timers[cookingMealKey(item)] <= now);
   const ingredients = running ? sharedIngredients(selected.filter(item => item.progress.status === "todo")) : [];
+  const advice = running ? suggestBatchStep(selected, session.timers, now) : undefined;
   const ticking = running && timed.length > expired.length;
 
   useEffect(() => { dialog.current?.showModal(); }, []);
@@ -172,12 +215,13 @@ export function BatchCooking({ meals, today, busy, error, close, change }: {
         const id = cookingMealKey(item);
         const remaining = session.timers[id] - now;
         return <button type="button" key={id} className="button batch-clock" data-expired={remaining <= 0 || undefined}
-          onClick={() => document.getElementById(`batch-${id}`)?.scrollIntoView({ block: "start" })}>
+          onClick={() => showMeal(item)}>
           <Timer size={16} aria-hidden="true" /><span>{item.meal.recipe.title}</span><strong role="timer">{timerLabel(remaining)}</strong>
         </button>;
       })}
       <span className="sr-only" role="status">{expired.map(item => `Minuteur terminé pour ${item.meal.recipe.title}.`).join(" ")}</span>
     </div>}
+    {advice && <BatchAdvice advice={advice} />}
     <div className="cooking-screen-scroll" ref={content} tabIndex={0} role="region" aria-label={running ? "Recettes de la séance" : "Choix des plats"}>
       <div className="cooking-screen-content batch-content">
         {error && <p className="feedback error" role="alert">{error}</p>}
