@@ -7,8 +7,9 @@ export const moments = ["Matin", "Midi", "Soir"] as const;
 export type Moment = typeof moments[number];
 export const mealCategories = ["Petit déjeuner", "Repas", "Dessert", "Entrée"] as const;
 export type MealCategory = typeof mealCategories[number];
-export const cookingMethods = ["Au four", "À la poêle", "À la casserole", "À la vapeur", "Au gril", "Air fryer", "Au micro-ondes", "Sans cuisson", "Bosch Cookit"] as const;
+export const cookingMethods = ["Au four", "À la poêle", "À la casserole", "À la vapeur", "Au gril", "Sans cuisson", "Bosch Cookit"] as const;
 export type CookingMethod = typeof cookingMethods[number];
+const unavailableCookingMethods = ["Air fryer", "Au micro-ondes"] as const;
 
 export const recipeSchema = z.object({
   title: z.string().trim().min(1).max(100),
@@ -23,7 +24,7 @@ export const recipeSchema = z.object({
   })).min(1).max(25),
   steps: z.array(z.string().trim().min(1).max(500)).max(15).optional(),
   category: z.enum(mealCategories).optional(),
-  cooking: z.enum(cookingMethods).optional(),
+  cooking: z.enum([...cookingMethods, ...unavailableCookingMethods]).optional(),
 });
 export type Recipe = z.infer<typeof recipeSchema>;
 export const suggestionSchema = recipeSchema.extend({ image: z.string().optional() });
@@ -33,10 +34,10 @@ export function recipeCategory(recipe: Recipe): MealCategory {
   return recipe.category ?? (recipe.moment === "Matin" ? "Petit déjeuner" : "Repas");
 }
 
-export function recipeCooking(recipe: Recipe): CookingMethod | undefined {
+export function recipeCooking(recipe: Recipe): Recipe["cooking"] {
   if (recipe.cooking) return recipe.cooking;
   const steps = recipe.steps?.join(" ").toLocaleLowerCase("fr") ?? "";
-  const methods: [RegExp, CookingMethod][] = [
+  const methods: [RegExp, NonNullable<Recipe["cooking"]>][] = [
     [/\bcookit\b/, "Bosch Cookit"], [/air fryer|friteuse à air/, "Air fryer"],
     [/enfour|au four|le four/, "Au four"], [/micro[- ]ondes/, "Au micro-ondes"],
     [/(?:à la|à) vapeur|panier vapeur/, "À la vapeur"], [/au gril|sur le gril|barbecue/, "Au gril"],
@@ -44,6 +45,11 @@ export function recipeCooking(recipe: Recipe): CookingMethod | undefined {
     [/sans cuisson/, "Sans cuisson"],
   ];
   return methods.find(([pattern]) => pattern.test(steps))?.[1];
+}
+
+export function usesUnavailableCooking(recipe: Recipe) {
+  return unavailableCookingMethods.some(method => method === recipe.cooking) ||
+    /\b(?:air[\s-]*fryer|friteuse\s+[àa]\s+air|micro[\s-]*ondes)\b/i.test([recipe.title, ...(recipe.steps ?? [])].join(" "));
 }
 
 export const productSchema = z.object({

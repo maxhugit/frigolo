@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { db } from "./database";
-import { mondayInParis, recipeCategory, recipeCooking, recipeSchema, shiftWeek, weeklyMenuCount, type MealCategory, type Moment, type Recipe } from "./domain";
+import { mondayInParis, recipeCategory, recipeCooking, recipeSchema, shiftWeek, usesUnavailableCooking, weeklyMenuCount, type MealCategory, type Moment, type Recipe } from "./domain";
 import { codexConnected, generateRecipes } from "./menu-generation";
 
 const batches: { moment: Moment; category: MealCategory; cookit?: number }[] = [
@@ -67,8 +67,28 @@ function matchesReplacement(recipe: Recipe, requirement: typeof weeklyReplacemen
 
 export function weeklyMenusPending(week: string) {
   const { completedBatches, recipes } = readWeeklyMenus(week);
-  return completedBatches < batches.length ||
+  return completedBatches < batches.length || recipes.some(usesUnavailableCooking) ||
     weeklyReplacements.some(requirement => recipes.filter(recipe => matchesReplacement(recipe, requirement)).length < 3);
+}
+
+async function replaceUnavailableRecipes(week: string) {
+  const { recipes } = readWeeklyMenus(week);
+  const retained = [...recipes];
+  for (const [index, recipe] of recipes.entries()) {
+    if (!usesUnavailableCooking(recipe)) continue;
+    const excluded = retained.map(item => item.title);
+    const cookit = recipeCooking(recipe) === "Bosch Cookit";
+    const replacements = await generateRecipes({
+      moment: recipe.moment, category: recipeCategory(recipe), cooking: cookit ? "Bosch Cookit" : null,
+      maxCalories: null, maxMinutes: cookit ? 30 : 45, vegetarian: recipe.vegetarian, exclusions: "",
+    }, 1, excluded);
+    checkRecipes(replacements, 1, excluded);
+    retained[index] = replacements[0];
+  }
+  if (retained.some((recipe, index) => recipe !== recipes[index])) {
+    db().prepare("UPDATE weekly_menus SET content = ? WHERE week = ? AND content = ?")
+      .run(JSON.stringify(retained), week, JSON.stringify(recipes));
+  }
 }
 
 async function fillNewCategories(week: string) {
@@ -102,6 +122,7 @@ export function startWeeklyMenus() {
       if (missing.length && await codexConnected()) {
         for (const week of missing) {
           await prepareWeek(week);
+          await replaceUnavailableRecipes(week);
           await fillNewCategories(week);
         }
       }

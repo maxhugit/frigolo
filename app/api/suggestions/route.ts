@@ -1,5 +1,5 @@
 import { codexConnected, criteriaSchema, generateRecipes } from "@/lib/menu-generation";
-import { mondayInParis, mondaySchema, shiftWeek } from "@/lib/domain";
+import { mondayInParis, mondaySchema, shiftWeek, usesUnavailableCooking } from "@/lib/domain";
 import { readWeeklyMenus, weeklyMenusPending } from "@/lib/weekly-menus";
 import { enqueueRecipeImages, recipeImagesEnabled, recipeImageStatus, recipeImageUrl } from "@/lib/recipe-images";
 
@@ -12,7 +12,7 @@ export function GET(request: Request) {
   if (!week.success) return Response.json({ error: "Choisis le lundi de la semaine." }, { status: 400 });
   const enabled = process.env.FRIGOLO_WEEKLY_MENUS === "1";
   const imagesEnabled = recipeImagesEnabled();
-  const recipes = readWeeklyMenus(week.data).recipes.map(recipe =>
+  const recipes = readWeeklyMenus(week.data).recipes.filter(recipe => !usesUnavailableCooking(recipe)).map(recipe =>
     imagesEnabled ? { ...recipe, image: recipeImageUrl(week.data, recipe) } : recipe);
   return Response.json({
     recipes, enabled, imagesEnabled, menusPending: enabled && weeklyMenusPending(week.data), ...recipeImageStatus(week.data),
