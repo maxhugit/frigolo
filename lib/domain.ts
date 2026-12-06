@@ -1,14 +1,14 @@
 import { z } from "zod";
 
 export const mondaySchema = z.iso.date().refine(week => new Date(week + "T00:00:00Z").getUTCDay() === 1);
-export const weeklyMenuCount = 20;
+export const weeklyMenuCount = 30;
 export const maxCustomMenusPerRequest = 10;
 export const maxMenuInstructionsLength = 1000;
 export const lowCalorieLimit = 500;
 
 export const moments = ["Matin", "Midi", "Soir"] as const;
 export type Moment = typeof moments[number];
-export const mealCategories = ["Petit déjeuner", "Repas", "Dessert", "Entrée"] as const;
+export const mealCategories = ["Petit déjeuner", "Repas", "Dessert", "Entrée", "Goûter"] as const;
 export const auchanProductPath = /^\/[a-z0-9-]+\/pr-[a-z0-9-]+$/i;
 export const packUnits = ["tranche", "filet", "pièce", "unité", "sachet", "bouteille", "dosette", "capsule", "rouleau", "œuf"] as const;
 export type MealCategory = typeof mealCategories[number];
@@ -140,6 +140,11 @@ export type Versioned = { basket: Basket; revision: number; mealImages?: Record<
 export type OrderHistoryEntry = { week: string } & Basket["purchases"][number];
 export type ShoppingHistory = { favorites: Product[]; purchased: Product[]; orders: OrderHistoryEntry[]; nextOffset: number | null };
 export const emptyBasket = (): Basket => ({ meals: [], products: [], validated: false, purchases: [], ingredientProducts: [] });
+export function basketClosure(week: string, currentWeek: string, purchased: boolean) {
+  if (purchased) return "L’achat de cette semaine est déjà confirmé.";
+  if (week < currentWeek) return "Cette semaine est passée.";
+  return null;
+}
 
 export type Order = {
   id: string;
@@ -224,11 +229,16 @@ export function weekLabel(week: string) {
   return formatter.formatRange(new Date(week + "T00:00:00Z"), new Date(shiftWeek(week, 6) + "T00:00:00Z"));
 }
 
+export function automaticMenuWeeks(currentWeek: string) {
+  return [currentWeek, shiftWeek(currentWeek, 7), shiftWeek(currentWeek, 14)] as const;
+}
+
 
 export function relativeWeekLabel(week: string, currentWeek: string) {
   const offset = (Date.parse(week) - Date.parse(currentWeek)) / (7 * 86400000);
   if (offset === 0) return "Cette semaine";
   if (offset === 1) return "Semaine suivante";
+  if (offset === 2) return "Dans deux semaines";
   if (offset === -1) return "Semaine précédente";
   return offset > 0 ? `Dans ${offset} semaines` : `Il y a ${-offset} semaines`;
 }

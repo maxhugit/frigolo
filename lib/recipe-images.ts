@@ -4,9 +4,9 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
 import { dataDirectory, db } from "./database";
-import { basketSchema, mondayInParis, recipeSchema, shiftWeek, type Meal, type Recipe } from "./domain";
+import { automaticMenuWeeks, basketSchema, mondayInParis, recipeSchema, shiftWeek, type Meal, type Recipe } from "./domain";
 import { codexConnected, runCodexTask } from "./menu-generation";
-import { readWeeklyMenus, weeklyMenusPending } from "./weekly-menus";
+import { readWeeklyMenus } from "./weekly-menus";
 
 const recipeImageRoute = "/api/recipe-images/";
 const maxSourceBytes = 32 * 1024 * 1024;
@@ -141,19 +141,19 @@ export function startRecipeImages() {
     let delay = 30000;
     try {
       const current = mondayInParis();
-      const next = shiftWeek(current, 7);
+      const weeks = automaticMenuWeeks(current);
       const now = Date.now();
       if (now - lastCleanup >= 60 * 60 * 1000) {
         await deleteExpiredRecipeImages(current);
         lastCleanup = now;
       }
-      for (const week of [next, current]) {
-        if (!weeklyMenusPending(week)) enqueueRecipeImages(week, readWeeklyMenus(week).recipes);
+      for (const week of weeks) {
+        enqueueRecipeImages(week, readWeeklyMenus(week).recipes);
       }
       const job = db().prepare(`
         SELECT id, recipe FROM recipe_images WHERE status = 'pending' AND retry_at <= ?
-        ORDER BY CASE week WHEN ? THEN 0 WHEN ? THEN 1 ELSE 2 END, rowid LIMIT 1
-      `).get(now, next, current);
+        ORDER BY CASE week WHEN ? THEN 0 WHEN ? THEN 1 WHEN ? THEN 2 ELSE 3 END, rowid LIMIT 1
+      `).get(now, ...weeks);
       if (job && await codexConnected()) {
         const id = String(job.id);
         const claim = db().prepare("UPDATE recipe_images SET retry_at = ? WHERE id = ? AND status = 'pending' AND retry_at <= ?");

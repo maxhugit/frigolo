@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { db } from "@/lib/database";
-import { basketSchema, emptyBasket, ingredientKey, ingredientsFor, mondaySchema, type Versioned } from "@/lib/domain";
+import { basketClosure, basketSchema, emptyBasket, ingredientKey, ingredientsFor, mondayInParis, mondaySchema, type Versioned } from "@/lib/domain";
 import { readyMealImages } from "@/lib/recipe-images";
 import { pendingTransfer, transferIsActive } from "@/lib/order-transfer-state";
 
@@ -8,7 +8,8 @@ export const runtime = "nodejs";
 
 const updateSchema = z.object({ week: mondaySchema, revision: z.number().int().min(0), basket: basketSchema });
 function withMealImages(week: string, value: Versioned): Versioned {
-  return { ...value, mealImages: readyMealImages(week, value.basket.meals) };
+  const { meals, purchases } = value.basket;
+  return { ...value, mealImages: readyMealImages(week, [...meals, ...purchases.flatMap(purchase => purchase.meals)]) };
 }
 
 function read(week: string): Versioned {
@@ -42,6 +43,8 @@ export async function PUT(request: Request) {
     .map(ingredientKey));
   const unchanged = JSON.stringify(previous.basket.meals) === JSON.stringify(basket.meals) &&
     JSON.stringify(previous.basket.products) === JSON.stringify(basket.products);
+  const closure = basketClosure(week, mondayInParis(), previous.basket.purchases.length > 0);
+  if (!unchanged && closure) return Response.json({ error: closure }, { status: 423 });
   if (!unchanged && (previous.basket.shoppingPlan || previous.basket.auchanSentAt || transferIsActive(week) || pendingTransfer(week))) {
     return Response.json({ error: "Reviens à l’étape Commande pour modifier le panier de la semaine." }, { status: 423 });
   }

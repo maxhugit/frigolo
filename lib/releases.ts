@@ -1,5 +1,13 @@
 export const releases = [
   {
+    version: "0.3.15",
+    date: "6 décembre 2026",
+    changes: ["Les colonnes des jours du planning À cuisiner sont 30 % plus larges.",
+      "Les menus déjà dans le panier de la semaine affichent « Déjà ajouté ».",
+      "Les menus achetés portent une coche verte. Les ajouts et la recherche de produits sont fermés pour les semaines passées ou achetées.",
+      "30 idées par semaine sur trois semaines, avec une catégorie Goûter et des recettes inspirées de la saison et des fêtes."],
+  },
+  {
     version: "0.3.14",
     date: "6 décembre 2026",
     changes: ["Planning À cuisiner sur dix jours, fiche recette plein écran et suivi des étapes.",

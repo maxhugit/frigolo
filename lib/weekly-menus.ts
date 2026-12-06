@@ -1,14 +1,15 @@
 import { z } from "zod";
 import { db } from "./database";
-import { maxCustomMenusPerRequest, mealCategories, mondayInParis, recipeCategory, recipeCooking, recipeSchema, shiftWeek, usesUnavailableCooking, weeklyMenuCount, type MealCategory, type Moment, type Recipe } from "./domain";
+import { automaticMenuWeeks, maxCustomMenusPerRequest, mealCategories, mondayInParis, recipeCategory, recipeCooking, recipeSchema, shiftWeek, usesUnavailableCooking, weeklyMenuCount, type MealCategory, type Moment, type Recipe } from "./domain";
 import { codexConnected, generateRecipes } from "./menu-generation";
 
 const batches: { moment: Moment; category: MealCategory; cookit?: number }[] = [
   { moment: "Matin", category: "Petit déjeuner" },
+  { moment: "Midi", category: "Entrée" },
   { moment: "Midi", category: "Repas", cookit: 2 },
   { moment: "Soir", category: "Repas", cookit: 1 },
-  { moment: "Midi", category: "Entrée" },
   { moment: "Soir", category: "Dessert" },
+  { moment: "Midi", category: "Goûter" },
 ];
 const batchSize = weeklyMenuCount / batches.length;
 const recipesSchema = z.array(recipeSchema).max(weeklyMenuCount);
@@ -34,24 +35,31 @@ export function addCustomWeeklyMenus(week: string, recipes: Recipe[]) {
 }
 
 async function prepareWeek(week: string) {
-  const previous = readWeeklyMenus(shiftWeek(week, -7)).recipes.map(recipe => recipe.title);
-  for (const [batch, { moment, category, cookit = 0 }] of batches.entries()) {
+  const neighbours = [-14, -7, 7, 14].flatMap(offset =>
+    readWeeklyMenus(shiftWeek(week, offset)).recipes.map(recipe => recipe.title));
+  for (const { moment, category, cookit = 0 } of batches) {
     const state = readWeeklyMenus(week);
-    if (state.completedBatches > batch) continue;
-    const existing = state.recipes.map(recipe => recipe.title);
+    const matches = state.recipes.filter(recipe => recipeCategory(recipe) === category &&
+      (category !== "Repas" || recipe.moment === moment) && !usesUnavailableCooking(recipe));
+    const count = Math.min(batchSize - matches.length, weeklyMenuCount - state.recipes.length);
+    if (count <= 0) continue;
+    const minimumCookit = Math.min(count, Math.max(0, cookit - matches.filter(recipe =>
+      recipeCooking(recipe) === "Bosch Cookit" && recipe.minutes <= 30).length));
+    const minimumVegetarian = matches.some(recipe => recipe.vegetarian) ? 0 : 1;
+    const excluded = [...state.recipes.map(recipe => recipe.title), ...neighbours];
     const recipes = await generateRecipes({
       moment, category, maxCalories: null, maxMinutes: 45, vegetarian: false, exclusions: "",
-    }, batchSize, [...existing, ...previous], undefined, { minimumCookit: cookit, minimumVegetarian: 1 });
-    checkRecipes(recipes, batchSize, [...existing, ...previous]);
-    if (recipes.filter(recipe => recipe.cooking === "Bosch Cookit" && recipe.minutes <= 30).length < cookit) {
+    }, count, excluded, week, undefined, { minimumCookit, minimumVegetarian });
+    checkRecipes(recipes, count, excluded);
+    if (recipes.filter(recipe => recipe.cooking === "Bosch Cookit" && recipe.minutes <= 30).length < minimumCookit) {
       throw Error("Nombre de recettes rapides Cookit incomplet");
     }
-    if (!recipes.some(recipe => recipe.vegetarian)) throw Error("Recette végétarienne manquante");
+    if (minimumVegetarian && !recipes.some(recipe => recipe.vegetarian)) throw Error("Recette végétarienne manquante");
     db().prepare(`
       INSERT INTO weekly_menus (week, completed_batches, content) VALUES (?, ?, ?)
       ON CONFLICT(week) DO UPDATE SET completed_batches = excluded.completed_batches, content = excluded.content
       WHERE weekly_menus.completed_batches = excluded.completed_batches - 1
-    `).run(week, batch + 1, JSON.stringify([...state.recipes, ...recipes]));
+    `).run(week, state.completedBatches + 1, JSON.stringify([...state.recipes, ...recipes]));
   }
 }
 
@@ -66,22 +74,9 @@ function checkRecipes(recipes: Recipe[], expected: number, excluded: string[]) {
   }
 }
 
-const weeklyReplacements = [
-  { category: "Repas", cooking: "Bosch Cookit", moment: "Soir" },
-  { category: "Entrée", moment: "Midi" },
-  { category: "Dessert", moment: "Soir" },
-] as const;
-
-function matchesReplacement(recipe: Recipe, requirement: typeof weeklyReplacements[number]) {
-  return recipeCategory(recipe) === requirement.category &&
-    (!("cooking" in requirement) || recipeCooking(recipe) === requirement.cooking && recipe.minutes <= 30);
-}
-
 export function weeklyMenusPending(week: string) {
-  const { completedBatches, recipes } = readWeeklyMenus(week);
-  return completedBatches < batches.length || recipes.some(usesUnavailableCooking) ||
-    weeklyReplacements.some(requirement => recipes.filter(recipe => matchesReplacement(recipe, requirement)).length < 3) ||
-    vegetarianSlots(recipes).length > 0;
+  const { recipes } = readWeeklyMenus(week);
+  return recipes.length < weeklyMenuCount || recipes.some(usesUnavailableCooking) || vegetarianSlots(recipes).length > 0;
 }
 
 function vegetarianSlots(recipes: Recipe[]) {
@@ -100,7 +95,7 @@ async function fillVegetarianMenus(week: string) {
   const excluded = [...recipes, ...readWeeklyMenus(shiftWeek(week, -7)).recipes].map(recipe => recipe.title);
   const additions = await generateRecipes({
     moment: null, categories, maxCalories: null, maxMinutes: 45, vegetarian: true, exclusions: "",
-  }, slots.length, excluded, undefined, { requiredCategories: categories });
+  }, slots.length, excluded, week, undefined, { requiredCategories: categories });
   checkRecipes(additions, slots.length, excluded);
   const retained = [...recipes];
   for (const { category, index } of slots) {
@@ -122,7 +117,7 @@ async function replaceUnavailableRecipes(week: string) {
     const replacements = await generateRecipes({
       moment: recipe.moment, category: recipeCategory(recipe), cooking: cookit ? "Bosch Cookit" : null,
       maxCalories: null, maxMinutes: cookit ? 30 : 45, vegetarian: recipe.vegetarian, exclusions: "",
-    }, 1, excluded);
+    }, 1, excluded, week);
     checkRecipes(replacements, 1, excluded);
     retained[index] = replacements[0];
   }
@@ -132,40 +127,22 @@ async function replaceUnavailableRecipes(week: string) {
   }
 }
 
-async function fillNewCategories(week: string) {
-  for (const requirement of weeklyReplacements) {
-    const { recipes } = readWeeklyMenus(week);
-    const missing = 3 - recipes.filter(recipe => matchesReplacement(recipe, requirement)).length;
-    if (missing <= 0) continue;
-    const previous = readWeeklyMenus(shiftWeek(week, -7)).recipes;
-    const excluded = [...recipes, ...previous].map(recipe => recipe.title);
-    const additions = await generateRecipes({
-      ...requirement, maxCalories: null, maxMinutes: "cooking" in requirement ? 30 : 45, vegetarian: false, exclusions: "",
-    }, missing, excluded);
-    checkRecipes(additions, missing, excluded);
-    const retained = [...recipes];
-    for (const recipe of additions) {
-      const index = retained.findLastIndex(item => recipeCategory(item) === "Repas" && recipeCooking(item) !== "Bosch Cookit");
-      if (index < 0) throw Error("Aucun menu à remplacer");
-      retained[index] = recipe;
-    }
-    db().prepare("UPDATE weekly_menus SET content = ? WHERE week = ? AND content = ?")
-      .run(JSON.stringify(retained), week, JSON.stringify(recipes));
-  }
-}
-
 export function startWeeklyMenus() {
   async function refresh() {
     try {
       const current = mondayInParis();
-      const weeks = [shiftWeek(current, 7), current];
+      const weeks = automaticMenuWeeks(current);
       const missing = weeks.filter(weeklyMenusPending);
       if (missing.length && await codexConnected()) {
         for (const week of missing) {
-          await prepareWeek(week);
-          await replaceUnavailableRecipes(week);
-          await fillNewCategories(week);
-          await fillVegetarianMenus(week);
+          try {
+            await replaceUnavailableRecipes(week);
+            await prepareWeek(week);
+            await fillVegetarianMenus(week);
+          } catch (reason) {
+            console.warn("Frigolo : suggestions hebdomadaires à réessayer", week,
+              (reason as NodeJS.ErrnoException).code ?? (reason as Error).name);
+          }
         }
       }
     } catch (reason) {

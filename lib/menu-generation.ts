@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
-import { cookingMethods, maxMenuInstructionsLength, mealCategories, moments, recipeSchema, usesUnavailableCooking } from "./domain";
+import { cookingMethods, maxMenuInstructionsLength, mealCategories, moments, recipeSchema, shiftWeek, usesUnavailableCooking } from "./domain";
 
 const run = promisify(execFile);
 const loginConfig = ["-c", 'force_login_method="chatgpt"', "-c", 'cli_auth_credentials_store="file"'];
@@ -50,7 +50,7 @@ export function runCodexTask(prompt: string, args: string[], cwd: string, timeou
   return command;
 }
 
-export async function generateRecipes(criteria: MenuCriteria, count: number, excludedTitles: string[] = [], signal?: AbortSignal,
+export async function generateRecipes(criteria: MenuCriteria, count: number, excludedTitles: string[], week: string, signal?: AbortSignal,
   { minimumCookit = 0, minimumVegetarian = 0, requiredCategories = [] }: {
     minimumCookit?: number; minimumVegetarian?: number; requiredCategories?: MenuCriteria["categories"];
   } = {}) {
@@ -73,7 +73,9 @@ export async function generateRecipes(criteria: MenuCriteria, count: number, exc
       "Les calories sont une estimation prudente par portion. Renseigne null si impossible à estimer.",
       "Renseigne vegetarian d’après les ingrédients de chaque recette. Une recette végétarienne exclut notamment viande, poisson, fruits de mer, bouillon animal et gélatine animale. Les œufs et les laitages conviennent s’ils ne contiennent pas de présure animale.",
       "Respecte strictement les exclusions et les autres critères. Le champ categories indique les catégories autorisées. Une liste vide ou un critère null signifie aucune contrainte.",
-      "Précise la catégorie réelle et le mode de cuisson principal. Petit déjeuner correspond à Matin. Entrée et Dessert peuvent être servis à Midi ou Soir.",
+      "Précise la catégorie réelle et le mode de cuisson principal. Petit déjeuner correspond à Matin. Entrée et Dessert peuvent être servis à Midi ou Soir. Pour Goûter, propose des collations variées adaptées aux enfants pour l’après-midi, sucrées ou salées, et utilise Midi comme moment de classement.",
+      `Les recettes sont destinées à la semaine du ${week} au ${shiftWeek(week, 6)}, en France métropolitaine. Privilégie les fruits et légumes de saison pour ces dates, en tenant compte du mois de consommation.`,
+      "Lorsque les dates s’y prêtent, propose quelques recettes de circonstance inspirées des traditions françaises et régionales, par exemple des crêpes autour du 2 février pour la Chandeleur ou des plats et desserts de Noël autour du 25 décembre. Garde des idées variées pour le quotidien et respecte les consignes culinaires et les filtres demandés.",
       "Le foyer ne dispose ni d’un air fryer ni d’un micro-ondes. N’en fais usage à aucune étape, y compris pour réchauffer ou décongeler.",
       minimumCookit ? `Au moins ${minimumCookit} plat(s) doivent être prêts en 30 minutes maximum avec le Bosch Cookit.` : "",
       vegetarian ? "Toutes les recettes doivent être végétariennes." : "",

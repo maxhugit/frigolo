@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { db } from "@/lib/database";
 import { codexConnected, criteriaSchema, generateRecipes } from "@/lib/menu-generation";
-import { maxCustomMenusPerRequest, mondayInParis, mondaySchema, productSearchText, shiftWeek, usesUnavailableCooking, type Recipe } from "@/lib/domain";
+import { automaticMenuWeeks, maxCustomMenusPerRequest, mondayInParis, mondaySchema, productSearchText, shiftWeek, usesUnavailableCooking, type Recipe } from "@/lib/domain";
 import { addCustomWeeklyMenus, readCustomWeeklyMenus, readWeeklyMenus, weeklyMenusPending } from "@/lib/weekly-menus";
 import { enqueueRecipeImages, recipeImagesEnabled, recipeImageStatus, recipeImageUrl } from "@/lib/recipe-images";
 
@@ -26,7 +26,8 @@ export function GET(request: Request) {
   return Response.json({
     recipes: suggestionsFor(week.data, readWeeklyMenus(week.data).recipes),
     customRecipes: suggestionsFor(week.data, readCustomWeeklyMenus(week.data)),
-    enabled, imagesEnabled, menusPending: enabled && weeklyMenusPending(week.data), ...recipeImageStatus(week.data),
+    enabled, imagesEnabled, menusPending: enabled && automaticMenuWeeks(mondayInParis()).includes(week.data) && weeklyMenusPending(week.data),
+    ...recipeImageStatus(week.data),
   }, { headers: { "Cache-Control": "no-store" } });
 }
 
@@ -58,7 +59,7 @@ export async function POST(request: Request) {
         : "Connecte le compte ChatGPT de Frigolo sur Unraid pour activer la génération." }, { status: 503 });
     }
     const previous = [...readCustomWeeklyMenus(week).slice(0, 40), ...readWeeklyMenus(week).recipes].map(recipe => recipe.title);
-    const recipes = await generateRecipes(criteria, count, previous, request.signal);
+    const recipes = await generateRecipes(criteria, count, previous, week, request.signal);
     const distinct = new Set(previous.map(productSearchText));
     const unique = recipes.every(recipe => {
       const title = productSearchText(recipe.title);

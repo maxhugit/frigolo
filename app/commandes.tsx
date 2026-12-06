@@ -5,7 +5,7 @@ import { ArrowDownToLine, ArrowLeft, ArrowRight, BookOpen, CalendarDays, Check, 
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { equivalentSearch, isDifferentOffer } from "@/lib/alternative-products";
 import type { AuchanVerification, CatalogueResult, ProductListing } from "@/lib/catalogue";
-import { euro, ingredientKey, ingredientsFor, quantity, relativeWeekLabel, shiftWeek, weekLabel, type Meal, type Order, type OrderOfferCheck, type OrderOfferProposal, type OrderOfferReview, type OrderOfferStatus, type Product, type ShoppingLine, type Versioned } from "@/lib/domain";
+import { basketClosure, euro, ingredientKey, ingredientsFor, quantity, relativeWeekLabel, shiftWeek, weekLabel, type Meal, type Order, type OrderOfferCheck, type OrderOfferProposal, type OrderOfferReview, type OrderOfferStatus, type Product, type ShoppingLine, type Versioned } from "@/lib/domain";
 
 import { makeShoppingPlan, packageCount, packageSize, remaining } from "@/lib/shopping-plan";
 import { aisleFor, groupShoppingLines, shoppingAisles, type ShoppingAisle } from "@/lib/shopping-aisles";
@@ -365,6 +365,8 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
   const scroll = useRef<HTMLDivElement>(null);
   const running = useRef(false);
   const selected = orders.find(item => item.id === selectedId);
+  const selectedClosure = selected && basketClosure(selected.week, currentWeek,
+    orders.some(order => order.week === selected.week && Boolean(order.purchase)));
 
   const selectedWeek = selected?.week;
   const selectedRevision = selected?.revision;
@@ -423,10 +425,10 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
     onSelection(selected ? {
       id: selected.id, week: selected.week,
       count: selected.meals.length + selected.products.reduce((total, product) => total + product.units, 0),
-      locked: Boolean(selected.shoppingPlan || selected.auchanSentAt || selected.transferPending || selected.purchase || selected.archive),
+      locked: Boolean(selectedClosure || selected.shoppingPlan || selected.auchanSentAt || selected.transferPending || selected.archive),
       archive: Boolean(selected.archive),
     } : null);
-  }, [loading, selected, onSelection]);
+  }, [loading, selected, selectedClosure, onSelection]);
 
   useEffect(() => {
     if (loading || !basketTarget) return;
@@ -730,6 +732,7 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
   const showIssues = issuesOnly && issues > 0;
   const issuesLabel = showIssues ? "Afficher toute la liste" : count(issues, "équivalent à résoudre", "équivalents à résoudre");
   const stage = selected.archive ? 4 : selected.purchase ? 3 : selected.auchanSentAt || selected.transferPending ? 2 : plan ? 1 : 0;
+  const editDraft = stage === 0 && !selectedClosure;
   const price = estimate(selected);
 
   const cartUrl = "https://www.auchan.fr/checkout/cart/";
@@ -797,13 +800,13 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
             {selected.meals.length > 0 && <section className="order-source"><h3>Menus</h3><ul className="cart-list">{selected.meals.map(meal =>
               <BasketRow key={meal.id} title={meal.recipe.title} detail={count(meal.portions, "portion")} recipe image={selected.mealImages?.[meal.id]}
                 pending={draftBusy || pending} editLabel={`Régler les portions de ${meal.recipe.title}`}
-                edit={stage === 0 ? () => onDraftMeal(selected.week, meal) : undefined}
-                remove={stage === 0 ? () => onDraftRemove(selected.week, "meals", meal.id) : undefined} />)}</ul></section>}
+                edit={editDraft ? () => onDraftMeal(selected.week, meal) : undefined}
+                remove={editDraft ? () => onDraftRemove(selected.week, "meals", meal.id) : undefined} />)}</ul></section>}
             {selected.products.length > 0 && <section className="order-source"><h3>Produits supplémentaires</h3><ul className="cart-list">{selected.products.map(product =>
               <BasketRow key={product.id} title={product.name} detail={`${product.units} × ${product.format}${product.auchanShipping ? " · Expédition séparée" : ""}`} image={product.image}
                 pending={draftBusy || pending} editLabel={`Régler la quantité de ${product.name}, ${product.format}`}
-                edit={stage === 0 ? () => onDraftProduct(selected.week, product) : undefined}
-                remove={stage === 0 ? () => onDraftRemove(selected.week, "products", product.id) : undefined} />)}</ul></section>}
+                edit={editDraft ? () => onDraftProduct(selected.week, product) : undefined}
+                remove={editDraft ? () => onDraftRemove(selected.week, "products", product.id) : undefined} />)}</ul></section>}
           </div>}
           {stage === 1 && !shopping && <>
             <div className="order-list-heading">
