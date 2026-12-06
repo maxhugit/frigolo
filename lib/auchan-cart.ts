@@ -57,23 +57,9 @@ function snapshot(cart: Cart) {
   };
 }
 
-export async function transmitAuchan(products: Product[], confirmation: string | undefined, previous: AuchanTransfer | null,
-  record: (transfer: AuchanTransfer) => void) {
-  const config = auchanConfig();
-  if (!config) throw Error("Le catalogue Auchan n’est pas configuré.");
-  if (!products.length) throw Error("Ajoute au moins un article du catalogue Auchan à cette commande.");
-  const cookie = await auchanSession(config);
+function cartConnection(cookie: string) {
   const headers = { Cookie: cookie, "X-Requested-With": "XMLHttpRequest", Accept: "application/json" };
   const options = { headers, redirect: "manual", cache: "no-store" } as const;
-  const delivery = await fetch(shop + "/recherche?text=lait", {
-    ...options, headers: { ...headers, Accept: "text/html" }, signal: AbortSignal.timeout(8000),
-  });
-  const html = delivery.ok ? await delivery.text() : "";
-  const selectors = html.match(/<div\b[^>]*\bdata-seller-id="[^"]+"[^>]*>/g) ?? [];
-  if (!selectors.some(tag => tag.includes('data-seller-id="' + config.sellerId + '"') &&
-    tag.includes('data-seller-type="GROCERY"') && tag.includes('data-delivery-channel="SHIPPING"'))) {
-    throw Error("La livraison depuis le magasin configuré n’est pas confirmée dans cette session Auchan.");
-  }
 
   async function cart() {
     const response = await fetch(shop + "/cart", { ...options, signal: AbortSignal.timeout(8000) });
@@ -81,6 +67,56 @@ export async function transmitAuchan(products: Product[], confirmation: string |
       throw Error("Impossible de lire le panier Auchan.");
     }
     return cartSchema.parse(await response.json()).cart.cart;
+  }
+
+  async function update(cartId: string, items: { id?: string; productId: string; offerId: string; desiredQuantity: number }[]) {
+    try {
+      const response = await fetch(shop + "/cart/update", {
+        ...options, headers: { ...headers, "Content-Type": "application/json" }, signal: AbortSignal.timeout(15000),
+        method: "POST", body: JSON.stringify({
+          cartId, items, reservationId: null, mbaAvailabilityNeeded: true,
+          consentId: cookie.match(/(?:^|;\s*)lark-consentId=([^;]+)/)?.[1] ?? "",
+        }),
+      });
+      await response.body?.cancel();
+    } catch {
+      // The cart is read again even if Auchan does not respond to the update.
+    }
+  }
+
+  return { cart, update, options };
+}
+
+export async function clearAuchanCart(confirmation: string) {
+  const config = auchanConfig();
+  if (!config) throw Error("Le catalogue Auchan n’est pas configuré.");
+  const { cart, update } = cartConnection(await auchanSession(config));
+  const initial = await cart();
+  const before = snapshot(initial);
+  if (!before.count) return null;
+  if (before.fingerprint !== confirmation) return { ...before, reason: "changed" };
+  const items = initial.items.filter(line => line.desiredQuantity > 0).map(({ id, productId, offerId }) => ({
+    id, productId, offerId, desiredQuantity: 0,
+  }));
+  await update(initial.id, items);
+  const latest = snapshot(await cart());
+  return latest.count ? { ...latest, reason: "incomplete" } : null;
+}
+
+export async function transmitAuchan(products: Product[], confirmation: string | undefined, previous: AuchanTransfer | null,
+  record: (transfer: AuchanTransfer) => void) {
+  const config = auchanConfig();
+  if (!config) throw Error("Le catalogue Auchan n’est pas configuré.");
+  if (!products.length) throw Error("Ajoute au moins un article du catalogue Auchan à cette commande.");
+  const { cart, update, options } = cartConnection(await auchanSession(config));
+  const delivery = await fetch(shop + "/recherche?text=lait", {
+    ...options, headers: { ...options.headers, Accept: "text/html" }, signal: AbortSignal.timeout(8000),
+  });
+  const html = delivery.ok ? await delivery.text() : "";
+  const selectors = html.match(/<div\b[^>]*\bdata-seller-id="[^"]+"[^>]*>/g) ?? [];
+  if (!selectors.some(tag => tag.includes('data-seller-id="' + config.sellerId + '"') &&
+    tag.includes('data-seller-type="GROCERY"') && tag.includes('data-delivery-channel="SHIPPING"'))) {
+    throw Error("La livraison depuis le magasin configuré n’est pas confirmée dans cette session Auchan.");
   }
 
   const verify = (current: Cart, transfer: AuchanTransfer) => {
@@ -123,18 +159,6 @@ export async function transmitAuchan(products: Product[], confirmation: string |
   const transfer = { cartId: initial.id, targets };
   record(transfer);
 
-  try {
-    const response = await fetch(shop + "/cart/update", {
-      ...options, headers: { ...headers, "Content-Type": "application/json" }, signal: AbortSignal.timeout(15000),
-      method: "POST", body: JSON.stringify({
-        cartId: initial.id, items: updates, reservationId: null, mbaAvailabilityNeeded: true,
-        consentId: cookie.match(/(?:^|;\s*)lark-consentId=([^;]+)/)?.[1] ?? "",
-      }),
-    });
-    await response.body?.cancel();
-  } catch {
-    // A timeout can occur after Auchan has updated the cart. Verify before reporting the outcome.
-  }
-
+  await update(initial.id, updates);
   verify(await cart(), transfer);
 }

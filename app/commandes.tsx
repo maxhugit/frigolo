@@ -1,18 +1,20 @@
 "use client";
 
 import Image from "next/image";
-import { ArrowDownToLine, ArrowLeft, ArrowRight, BookOpen, Check, ChevronRight, ListChecks, Minus, Plus, Search, Send, ShoppingBag, Sparkles, TriangleAlert, X } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { ArrowDownToLine, ArrowLeft, ArrowRight, BookOpen, Check, ChevronRight, ListChecks, Minus, Plus, Search, Send, ShoppingBag, ShoppingBasket, Sparkles, Trash2, TriangleAlert, Utensils, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { equivalentSearch, isDifferentOffer } from "@/lib/alternative-products";
 import type { AuchanVerification, CatalogueResult, ProductListing } from "@/lib/catalogue";
 import { euro, ingredientKey, ingredientsFor, quantity, relativeWeekLabel, weekLabel, type Meal, type Order, type OrderOfferCheck, type OrderOfferProposal, type OrderOfferReview, type OrderOfferStatus, type Product, type ShoppingLine, type Versioned } from "@/lib/domain";
 
 import { makeShoppingPlan, packageCount, packageSize, remaining } from "@/lib/shopping-plan";
+import { aisleFor, groupShoppingLines, shoppingAisles, type ShoppingAisle } from "@/lib/shopping-aisles";
 import { packContentsLabel, packFormat, withOfferPresentation } from "@/lib/pack-contents";
 
 import { BasketRow } from "./basket-row";
 import { RecipeDetails } from "./recipe-details";
 
-type Action = "purchase" | "prepare" | "suggest" | "send" | "edit" | "verify" | "review" | "apply_review" | "reopen";
+type Action = "purchase" | "prepare" | "suggest" | "send" | "edit" | "verify" | "review" | "apply_review" | "reopen" | "clear_cart";
 type ReturnStep = "order" | "shopping";
 export type OrderBasketSelection = { id: string; week: string; count: number; locked: boolean };
 
@@ -49,6 +51,21 @@ function estimate(order: Order) {
   return { amount: euro(knownTotal), label: incomplete ? "Sous-total connu" : "Estimation hors livraison" };
 }
 
+function DraftOrderPrices({ order }: { order: Order }) {
+  const extrasKnown = order.products.filter(product => product.cents !== null);
+  const knownTotal = extrasKnown.reduce((sum, product) => sum + (product.cents ?? 0) * product.units, 0);
+  const extras = !order.products.length || extrasKnown.length
+    ? `${extrasKnown.length < order.products.length ? "≥ " : ""}${euro(knownTotal)}` : "—";
+  const menus = order.menuEstimate;
+  const menuPrice = menus ? `${order.meals.length ? "≈ " : ""}${euro(menus.cents)}` : "—";
+  return <span className="order-draft-prices">
+    <span title="Produits supplémentaires"><ShoppingBasket size={15} aria-hidden="true" /><span className="sr-only">Produits supplémentaires </span><strong>{extras}</strong></span>
+    <span title={menus?.catalogueItems ? "Menus · estimation basée sur les prix Auchan enregistrés et les prix indicatifs" : "Menus · estimation indicative des ingrédients"}>
+      <Utensils size={15} aria-hidden="true" /><span className="sr-only">Estimation des menus </span><strong>{menuPrice}</strong>
+    </span>
+  </span>;
+}
+
 function OrderDialog({ title, children, close, className }: { title: string; children: ReactNode; close: () => void; className?: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { dialog.current?.showModal(); }, []);
@@ -80,10 +97,11 @@ function OrderProductPrice({ product }: { product: Pick<Product, "cents" | "form
 
 function LinePicker({ line, meals, mealImages, status, sessionVersion, choose, onVerification, onLogin }: {
   status?: OrderOfferStatus;
-  line: ShoppingLine; meals: Meal[]; mealImages?: Record<string, string>; sessionVersion: number; choose: (changes: Pick<ShoppingLine, "product" | "stock" | "skipped">, remember?: boolean) => void;
+  line: ShoppingLine; meals: Meal[]; mealImages?: Record<string, string>; sessionVersion: number; choose: (changes: Pick<ShoppingLine, "product" | "stock" | "skipped">) => void;
   onVerification: Props["onVerification"]; onLogin: Props["onLogin"];
 }) {
-  const [text, setText] = useState(line.label);
+  const search = useMemo(() => equivalentSearch(line.label, line.product, !!line.need), [line]);
+  const [text, setText] = useState(search.query);
   const [recipesOpen, setRecipesOpen] = useState(false);
   const key = line.need ? ingredientKey({ name: line.label, unit: line.need.unit }) : null;
   const relatedMeals = key ? meals.flatMap(meal => {
@@ -106,7 +124,7 @@ function LinePicker({ line, meals, mealImages, status, sessionVersion, choose, o
     const product = line.product && needed !== 0 ? { ...line.product, units: selectedUnits } : line.product;
     choose({ product, stock: line.need ? stockAmount : undefined, skipped: needed === 0 });
   }
-  const [feedback, setFeedback] = useState("");
+  const [feedback, setFeedback] = useState("Recherche en cours…");
   useEffect(() => {
     const controller = new AbortController();
     const keyword = text.trim();
@@ -126,17 +144,26 @@ function LinePicker({ line, meals, mealImages, status, sessionVersion, choose, o
           setFeedback(data.error ?? "Le catalogue est indisponible.");
         } else {
           const result = data as CatalogueResult;
-          setResults(previous => page === 1 ? result.products : [...new Map([...previous, ...result.products].map(item => [item.id, item])).values()]);
-          setNextPage(result.source === "auchan" ? result.nextPage : null);
-          setFeedback(result.products.length ? "" : "Aucun produit trouvé.");
+          const products = result.products.filter(product => product.auchanOffer && isDifferentOffer(product, line.product));
+          const next = result.source === "auchan" ? result.nextPage : null;
+          if (!line.need && line.product && keyword === search.query && search.broader && search.broader !== search.query &&
+              !next && !products.some(product => search.score(product) >= 0)) {
+            setText(search.broader);
+            return;
+          }
+          setResults(previous => page === 1 ? products : [...new Map([...previous, ...products].map(item => [item.id, item])).values()]);
+          setNextPage(next);
+          setFeedback("");
         }
       } catch {
         if (!controller.signal.aborted) setFeedback("Le catalogue est indisponible.");
       }
     }, 350);
     return () => { controller.abort(); clearTimeout(id); };
-  }, [text, page, sessionVersion, onVerification, onLogin]);
+  }, [text, page, line, search, sessionVersion, onVerification, onLogin]);
 
+  const automatic = text.trim() === search.query || text.trim() === search.broader;
+  const alternatives = automatic ? results.filter(product => search.score(product) >= 0).sort((a, b) => search.score(b) - search.score(a)) : results;
   const currentLabel = offerIssue(status);
   return <div className="dialog-form order-picker">
     {line.need && <div className="order-picker-summary">
@@ -172,14 +199,15 @@ function LinePicker({ line, meals, mealImages, status, sessionVersion, choose, o
       setText(event.target.value); setPage(1); setResults([]); setNextPage(null);
     }} maxLength={100} /></label>
     {feedback && <p role="status">{feedback}</p>}
-    {feedback === "Aucun produit trouvé." && text.trim().includes(" ") && <button className="text-button" onClick={() => {
-      setText(text.trim().split(/\s+/)[0]); setPage(1); setResults([]); setNextPage(null);
+    {!feedback && !alternatives.length && text.trim().length >= 2 && <p role="status">Aucune autre référence trouvée dans ces résultats.</p>}
+    {!feedback && !alternatives.length && search.broader.length >= 2 && search.broader !== text.trim() && <button className="text-button" onClick={() => {
+      setText(search.broader); setPage(1); setResults([]); setNextPage(null);
     }}>Élargir la recherche</button>}
-    {results.filter(product => product.auchanOffer).map(product => {
+    {alternatives.map(product => {
       const size = line.need ? packageSize(product.format, line.need.unit) : null;
-      const packs = size ? packageCount(remaining({ ...line, stock: stockAmount }), size) : 1;
+      const packs = size ? packageCount(remaining({ ...line, stock: stockAmount }), size) : line.need ? 1 : selectedUnits;
       return <button key={product.id} className="button order-product-choice" disabled={!validStock || !Number.isInteger(packs) || packs < 1 || packs > 99}
-        onClick={() => choose({ product: { ...product, units: packs }, stock: line.need ? stockAmount : undefined, skipped: false }, true)}>
+        onClick={() => choose({ product: { ...product, units: packs }, stock: line.need ? stockAmount : undefined, skipped: false })}>
         <ProductThumbnail key={product.image} product={product} />
         <span>{packs} × {product.name} · {packFormat(product)}{product.auchanShipping ? " · Expédition séparée" : ""}</span>
         <OrderProductPrice product={product} />
@@ -202,7 +230,7 @@ function LinePicker({ line, meals, mealImages, status, sessionVersion, choose, o
   </div>;
 }
 
-type CartGuard = { count: number; fingerprint: string };
+type CartGuard = { count: number; fingerprint: string; reason?: "changed" | "incomplete" };
 type ReviewEntry = { line: ShoppingLine } & OrderOfferReview;
 type ReviewReport = { id: string; revision: number; entries: ReviewEntry[]; incomplete: boolean };
 
@@ -268,6 +296,47 @@ function OfferReport({ report, pending, feedback, close, search, apply }: {
   </OrderDialog>;
 }
 
+function StoreShopping({ groceries, checks, aisles, close, toggle }: {
+  groceries: ShoppingLine[]; checks: string[]; aisles?: Record<string, ShoppingAisle>;
+  close: () => void; toggle: (key: string) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [fixedAisles, setFixedAisles] = useState<Record<string, ShoppingAisle> | null>(null);
+  const groups = groupShoppingLines(groceries, fixedAisles ?? aisles);
+  const checked = groceries.filter(line => checks.includes(line.key)).length;
+  useEffect(() => { dialog.current?.showModal(); }, []);
+
+  function dismiss() {
+    dialog.current?.close();
+    close();
+  }
+
+  return <dialog ref={dialog} className="store-shopping" aria-label="Mode courses" onCancel={event => {
+    event.preventDefault();
+    dismiss();
+  }}>
+    <header className="store-shopping-header">
+      <div><h2>Mode courses</h2><p className="muted small" role="status">{checked}/{groceries.length} articles dans le chariot</p></div>
+      <button type="button" className="icon-button" onClick={dismiss} aria-label="Fermer le mode courses"><X size={21} aria-hidden="true" /></button>
+    </header>
+    <div className="store-shopping-list" onScroll={() => { if (!fixedAisles) setFixedAisles(aisles ?? {}); }}>
+      {groups.map(({ aisle, lines }) => <section key={aisle}>
+        <h3>{shoppingAisles[aisle]}</h3>
+        <ul className="order-edit-list">{lines.map(line => <li key={line.key}>
+          <label className="order-check">
+            <input type="checkbox" checked={checks.includes(line.key)} onChange={() => {
+              if (!fixedAisles) setFixedAisles(aisles ?? {});
+              toggle(line.key);
+            }} />
+            <ProductThumbnail key={line.product?.image} product={line.product} />
+            <span className="order-check-name">{line.product?.name ?? line.label}</span><strong>{lineAmount(line)}</strong>
+          </label>
+        </li>)}</ul>
+      </section>)}
+    </div>
+  </dialog>;
+}
+
 export function Commandes({ week, currentWeek, sessionVersion, basketChanges, draftBusy, onDraftMeal, onDraftProduct, onDraftRemove, onSelection, basketTarget, onBasketTargetHandled, onBasket, onCook, onVerification, onLogin }: Props) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [selectedId, setSelectedId] = useState("");
@@ -275,6 +344,8 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
   const [reload, setReload] = useState(0);
   const [detail, setDetail] = useState(false);
   const [shopping, setShopping] = useState(false);
+  const [storeShopping, setStoreShopping] = useState(false);
+  const [aisleSuggestions, setAisleSuggestions] = useState<{ week: string; revision: number; items: Record<string, ShoppingAisle> } | null>(null);
   const [issuesOnly, setIssuesOnly] = useState(false);
   const [checks, setChecks] = useState<string[]>([]);
   const [feedback, setFeedback] = useState("");
@@ -283,12 +354,30 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
   const [progress, setProgress] = useState("");
   const [purchaseOpen, setPurchaseOpen] = useState(false);
   const [guard, setGuard] = useState<CartGuard | null>(null);
+  const [clearCartOpen, setClearCartOpen] = useState(false);
   const [returnStep, setReturnStep] = useState<ReturnStep | null>(null);
   const [picker, setPicker] = useState<ShoppingLine | null>(null);
   const [report, setReport] = useState<ReviewReport | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const running = useRef(false);
   const selected = orders.find(item => item.id === selectedId);
+
+  const selectedWeek = selected?.week;
+  const selectedRevision = selected?.revision;
+  const hasUnclassifiedItems = selected?.shoppingPlan?.some(line => !line.skipped && !aisleFor(line));
+
+  useEffect(() => {
+    if (!selectedWeek || !selectedRevision || !hasUnclassifiedItems) return;
+    const controller = new AbortController();
+    fetch(`/api/rayons?week=${encodeURIComponent(selectedWeek)}`, { method: "POST", signal: controller.signal, redirect: "manual" })
+      .then(async response => {
+        if (!response.ok) return;
+        const items = await response.json() as Record<string, ShoppingAisle>;
+        if (!controller.signal.aborted) setAisleSuggestions({ week: selectedWeek, revision: selectedRevision, items });
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [selectedWeek, selectedRevision, hasUnclassifiedItems]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -346,7 +435,7 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
   }, [basketTarget, loading, orders, onBasketTargetHandled]);
 
   function select(id: string) {
-    setSelectedId(id); setDetail(true); setShopping(false); setIssuesOnly(false); setFeedback(""); setNotice("");
+    setSelectedId(id); setDetail(true); setShopping(false); setStoreShopping(false); setIssuesOnly(false); setFeedback(""); setNotice("");
   }
 
   async function exchange(order: Order, action: Action, fields: Record<string, unknown> = {}) {
@@ -360,7 +449,8 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
       return null;
     }
     if (result.status === "auchan_cart_not_empty") {
-      setGuard({ count: result.count, fingerprint: result.fingerprint });
+      setClearCartOpen(false);
+      setGuard({ count: result.count, fingerprint: result.fingerprint, reason: result.reason });
       return null;
     }
     if (!response.ok) {
@@ -420,9 +510,9 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
     });
   }
 
-  function edit(line: ShoppingLine, change: Partial<Pick<ShoppingLine, "product" | "stock" | "skipped">>, remember = false) {
+  function edit(line: ShoppingLine, change: Partial<Pick<ShoppingLine, "product" | "stock" | "skipped">>) {
     return run(async order => {
-      const value = await request(order, "edit", { remember, selection: {
+      const value = await request(order, "edit", { selection: {
         key: line.key, product: line.product, stock: line.stock, skipped: line.skipped, ...change,
       } });
       if (value) {
@@ -499,6 +589,7 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
       setShopping(false);
       setIssuesOnly(false);
       if (step === "order") {
+        setReload(value => value + 1);
         setChecks([]);
         try { localStorage.removeItem(checksKey + order.id); } catch {}
       }
@@ -510,6 +601,7 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
 
   function send(confirmation?: string) {
     setGuard(null);
+    setClearCartOpen(false);
     void run(async order => {
       try {
         if (!confirmation && !order.transferPending && !await verify(order)) return;
@@ -521,6 +613,18 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
       } catch (reason) {
         setReload(value => value + 1);
         throw reason;
+      }
+    });
+  }
+
+  function clearCart() {
+    if (!guard) return;
+    void run(async order => {
+      const result = await exchange(order, "clear_cart", { confirmation: guard.fingerprint });
+      if (result?.status === "auchan_cart_empty") {
+        setGuard(null);
+        setClearCartOpen(false);
+        setNotice("Panier Auchan vide. Ta liste Frigolo est prête à être transférée.");
       }
     });
   }
@@ -587,7 +691,7 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
           return <li key={order.id}><button className="order-list-button" type="button" onClick={() => select(order.id)}
             aria-current={order.id === selectedId ? "true" : undefined} disabled={pending}>
             <span className="order-list-week"><strong>{relativeWeekLabel(order.week, currentWeek)}</strong><span className="muted small">{weekLabel(order.week)}</span></span>
-            <strong title={value.label}>{value.amount}</strong>
+            {order.menuEstimate && !order.shoppingPlan ? <DraftOrderPrices order={order} /> : <strong title={value.label}>{value.amount}</strong>}
             <span className="muted small">{count(order.meals.length, "menu")} · {count(order.products.length, "produit en plus", "produits en plus")}</span>
             <span className={order.purchase ? "order-state purchased" : "order-state"}>{stateLabel(order)}</span>
           </button></li>;
@@ -634,6 +738,9 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
           {stage === 1 && !shopping && <>
             <div className="order-list-heading">
               <h3>{showIssues ? "Équivalents à résoudre" : "Liste de courses proposée"}</h3>
+              {!!groceries.length && <button type="button" className="icon-button" onClick={downloadList} aria-label="Télécharger la liste" title="Télécharger la liste">
+                <ArrowDownToLine size={16} aria-hidden="true" />
+              </button>}
               {showIssues && groceries.some(line => line.need && !line.product) &&
                 <button className="text-button small" disabled={pending} onClick={prepare}>Chercher les formats manquants</button>}
             </div>
@@ -690,7 +797,7 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
                 onClick={() => void run(async order => { await verify(order, true); })}>
                 <Search size={16} /><span aria-hidden="true">Vérifier<span className="order-action-long"> chez Auchan</span></span>
               </button>
-              <button type="button" className="button" aria-label="Mode courses" disabled={pending || !groceries.length} onClick={() => setShopping(true)}>
+              <button type="button" className="button" aria-label="Mode courses" disabled={pending || !groceries.length} onClick={() => setStoreShopping(true)}>
                 <ListChecks size={16} /><span className="order-action-courses" aria-hidden="true"><span className="order-action-long">Mode </span>courses</span>
               </button>
               <button type="button" className="button primary" aria-label="Transférer à Auchan"
@@ -700,14 +807,14 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
             </div>
             <div className="order-plan-total"><small className="muted">{price.label}</small><strong>{price.amount}</strong></div>
           </div>}
+          {stage === 1 && groceries.length > 0 && checked === groceries.length && <div className="order-actions">
+            <button type="button" className="button primary" disabled={pending} onClick={() => { setFeedback(""); setPurchaseOpen(true); }}>Confirmer mes achats</button>
+          </div>}
           {(stage !== 1 || shopping) && <div className="order-actions">
             {stage === 0 && <button className="button primary" disabled={pending || draftBusy} onClick={prepare}><Sparkles size={16} /> Préparer la liste de courses</button>}
             {shopping && <>
-              {stage === 1 && <span className="muted small order-total" role="status">{checked}/{groceries.length} lignes dans le chariot</span>}
               <button className="button" onClick={downloadList} aria-label="Télécharger la liste"><ArrowDownToLine size={16} /></button>
-              <button className="button" onClick={() => setShopping(false)}>{stage === 1 ? "Modifier la liste" : "Détail"}</button>
-              {stage === 1 && <button className="button primary" disabled={pending || checked !== groceries.length}
-                onClick={() => { setFeedback(""); setPurchaseOpen(true); }}>Confirmer mes achats</button>}
+              <button className="button" onClick={() => setShopping(false)}>Détail</button>
             </>}
             {stage === 2 && !shopping && <>
               <a className="button" href={cartUrl} target="_blank" rel="noopener noreferrer">Ouvrir Auchan</a>
@@ -722,29 +829,52 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
         </div>
       </section>
     </div>
+    {storeShopping && stage === 1 && <StoreShopping key={selected.id} groceries={groceries} checks={checks} toggle={toggle}
+      aisles={aisleSuggestions?.week === selected.week && aisleSuggestions?.revision === selected.revision ? aisleSuggestions?.items : undefined}
+      close={() => setStoreShopping(false)} />}
     {report && <OfferReport report={report} pending={pending} feedback={feedback}
       close={() => { if (!pending) { setReport(null); setFeedback(""); } }}
       search={line => { setReport(null); setPicker(line); }} apply={keys => applyReview(report, keys)} />}
     {picker && <OrderDialog title={picker.label} close={() => setPicker(null)}>
       <LinePicker line={picker} meals={selected.meals} mealImages={selected.mealImages} status={selected.offerChecks?.[picker.key]} sessionVersion={sessionVersion} onLogin={onLogin}
         onVerification={verification => { setPicker(null); onVerification(verification); }}
-        choose={(change, remember) => { setPicker(null); void edit(picker, change, remember); }} />
+        choose={change => { setPicker(null); void edit(picker, change); }} />
     </OrderDialog>}
-    {guard && <OrderDialog title="Le panier Auchan n’est pas vide" className="order-cart-guard" close={() => setGuard(null)}>
+    {guard && <OrderDialog title={clearCartOpen ? "Vider le panier Auchan ?" : "Le panier Auchan n’est pas vide"} className="order-cart-guard"
+      close={() => {
+        if (pending) return;
+        if (clearCartOpen) { setClearCartOpen(false); setFeedback(""); }
+        else setGuard(null);
+      }}>
       <div className="dialog-form">
         <div className="order-cart-warning"><TriangleAlert size={20} aria-hidden="true" />
-          <p>Ton panier contient déjà <strong>{count(guard.count, "ligne")}</strong>. Les produits et les quantités de cette liste s’y ajouteront.</p>
+          {clearCartOpen
+            ? <p>Les <strong>{count(guard.count, "ligne")}</strong> seront retirées du panier Auchan. Ta liste de courses restera dans Frigolo.</p>
+            : <p>{guard.reason === "changed" && "Le panier a changé depuis la vérification. "}
+              {guard.reason === "incomplete" && "Auchan n’a pas confirmé le retrait de tous les articles. "}
+              Ton panier contient <strong>{count(guard.count, "ligne")}</strong>. Un transfert ajoutera les articles de ta liste.</p>}
         </div>
-        {selected.auchanReopened && <p className="muted small">Les articles d’un envoi précédent peuvent encore être présents. Vérifie les quantités chez Auchan avant de transférer à nouveau.</p>}
-        <div className="order-cart-guard-actions">
+        {!clearCartOpen && selected.auchanReopened && <p className="muted small">Les articles d’un envoi précédent peuvent encore être présents. Vérifie les quantités chez Auchan avant de transférer à nouveau.</p>}
+        {feedback && <p className="error small" role="alert">{feedback}</p>}
+        {clearCartOpen ? <div className="order-cart-guard-actions confirm-clear">
+          <button type="button" className="button" disabled={pending} onClick={() => { setClearCartOpen(false); setFeedback(""); }}>
+            <X size={16} aria-hidden="true" /> <span>Annuler</span>
+          </button>
+          <button type="button" className="button order-clear-cart" disabled={pending} onClick={clearCart}>
+            <Trash2 size={16} aria-hidden="true" /> <span>{pending ? "Vidage en cours…" : "Confirmer le vidage"}</span>
+          </button>
+        </div> : <div className="order-cart-guard-actions">
           <a className="button" href={cartUrl} target="_blank" rel="noopener noreferrer" aria-label="Voir le panier Auchan">
-            <ShoppingBag size={16} aria-hidden="true" /> <span>Panier Auchan</span>
+            <ShoppingBag size={16} aria-hidden="true" /> <span>Voir le panier</span>
           </a>
+          <button type="button" className="button order-clear-cart" disabled={pending} onClick={() => setClearCartOpen(true)}>
+            <Trash2 size={16} aria-hidden="true" /> <span>Vider</span>
+          </button>
           <button type="button" className="button" onClick={() => setGuard(null)}><X size={16} aria-hidden="true" /> <span>Annuler</span></button>
           <button type="button" className="button primary" aria-label="Je transfère quand même" onClick={() => send(guard.fingerprint)}>
             <Send size={16} aria-hidden="true" /> <span>Transférer</span>
           </button>
-        </div>
+        </div>}
       </div>
     </OrderDialog>}
     {returnStep && <OrderDialog title={returnStep === "order" ? "Revenir à Commande" : "Revenir aux courses"} close={() => { if (!pending) setReturnStep(null); }}>

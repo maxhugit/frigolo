@@ -41,12 +41,32 @@ export function db() {
         week TEXT NOT NULL, line_key TEXT NOT NULL, revision INTEGER NOT NULL,
         checked_at INTEGER NOT NULL, content TEXT NOT NULL, PRIMARY KEY (week, line_key)
       );
+      CREATE TABLE IF NOT EXISTS application_settings (
+        name TEXT PRIMARY KEY, value TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS shopping_aisle_cache (
+        product TEXT PRIMARY KEY, aisle TEXT NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS ingredient_preferences (
         ingredient_key TEXT NOT NULL, source_id TEXT NOT NULL, week TEXT NOT NULL,
         chosen INTEGER NOT NULL, observed_at TEXT NOT NULL, content TEXT NOT NULL,
         PRIMARY KEY (ingredient_key, source_id)
       );
     `);
+    if (Number(database.prepare("PRAGMA user_version").get()?.user_version) < 2) {
+      database.exec("BEGIN IMMEDIATE");
+      try {
+        if (Number(database.prepare("PRAGMA user_version").get()?.user_version) < 2) {
+          database.exec("DELETE FROM ingredient_preferences; PRAGMA user_version = 2");
+        }
+        database.exec("COMMIT");
+      } catch (reason) {
+        database.exec("ROLLBACK");
+        database.close();
+        database = undefined;
+        throw reason;
+      }
+    }
   }
   return database;
 }

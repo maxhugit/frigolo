@@ -1,5 +1,14 @@
 export const releases = [
   {
+    version: "0.3.12",
+    date: "6 décembre 2026",
+    changes: ["Mode Courses plein écran avec des articles regroupés par rayon et les cases conservées au retour dans la commande.",
+      "Les brouillons affichent séparément le prix des produits supplémentaires et l’estimation des ingrédients des menus.",
+      "La recherche d’équivalents Auchan écarte la référence sélectionnée et privilégie les produits similaires.",
+      "Le panier Auchan peut être vidé après confirmation sans effacer la liste Frigolo.",
+      "L’administration affiche les équivalences apprises après les achats confirmés, les statistiques et les réglages."],
+  },
+  {
     version: "0.3.11",
     date: "6 décembre 2026",
     changes: ["Les photos des produits Auchan apparaissent dans le mode Courses, à côté des cases à cocher.",

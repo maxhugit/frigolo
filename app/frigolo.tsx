@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Image from "next/image";
-import { ArrowRight, BookOpen, CalendarDays, Check, ChevronLeft, ChevronRight, Gauge, Leaf, ListFilter, Lock, Moon, Plus, Search, ShoppingBag, ShoppingBasket, Sparkles, Star, Sun, Utensils, X } from "lucide-react";
+import Link from "next/link";
+import { ArrowRight, BookOpen, CalendarDays, Check, ChevronLeft, ChevronRight, Gauge, Leaf, ListFilter, Lock, Moon, Plus, Search, Settings, ShoppingBag, ShoppingBasket, Sparkles, Star, Sun, Utensils, X } from "lucide-react";
 import { z } from "zod";
 import { compareProducts, productSorts, sampleProducts, type AuchanVerification, type CatalogueResult, type ProductListing, type ProductSort } from "@/lib/catalogue";
 import { cookingMethods, emptyBasket, euro, lowCalorieLimit, maxCustomMenusPerRequest, maxMenuInstructionsLength, mealCategories, mealSchema, mondayInParis, mondaySchema, moments, productIdentity, productSearchText, recipeCategory, recipeCooking, recipeSchema, relativeWeekLabel, sameProduct, shiftWeek, suggestionSchema, weeklyMenuCount, weekLabel, type Basket, type CookingMethod, type Meal, type MealCategory, type Moment, type Product, type ShoppingHistory, type Suggestion, type Versioned } from "@/lib/domain";
@@ -792,6 +793,7 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
     </main>
     <footer className="app-footer">
       <div className="footer-inner">
+        <Link className="footer-admin" href={`/administration?retour=${frigoloTabs[page]}`} aria-label="Ouvrir l’administration" title="Administration"><Settings size={17} aria-hidden="true" /></Link>
         <button type="button" className="text-button app-version" aria-haspopup="dialog"
           onClick={() => setReleaseOpen(true)} title="Journal des mises à jour">Frigolo {release}</button>
         <span className="auchan-status" data-status={auchanStatus} role="status">
