@@ -1,13 +1,16 @@
 "use client";
 
 import Image from "next/image";
-import { ArrowDownToLine, ArrowLeft, ArrowRight, Check, ChevronRight, ListChecks, Minus, Plus, Search, Send, ShoppingBag, Sparkles, TriangleAlert, X } from "lucide-react";
+import { ArrowDownToLine, ArrowLeft, ArrowRight, BookOpen, Check, ChevronRight, ListChecks, Minus, Plus, Search, Send, ShoppingBag, Sparkles, TriangleAlert, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { AuchanVerification, CatalogueResult, ProductListing } from "@/lib/catalogue";
-import { euro, quantity, relativeWeekLabel, weekLabel, type Order, type OrderOfferCheck, type OrderOfferProposal, type OrderOfferReview, type OrderOfferStatus, type Product, type ShoppingLine, type Versioned } from "@/lib/domain";
+import { euro, ingredientKey, ingredientsFor, quantity, relativeWeekLabel, weekLabel, type Meal, type Order, type OrderOfferCheck, type OrderOfferProposal, type OrderOfferReview, type OrderOfferStatus, type Product, type ShoppingLine, type Versioned } from "@/lib/domain";
 
 import { makeShoppingPlan, packageCount, packageSize, remaining } from "@/lib/shopping-plan";
 import { packContentsLabel, packFormat, withOfferPresentation } from "@/lib/pack-contents";
+
+import { BasketThumbnail } from "./basket-thumbnail";
+import { RecipeDetails } from "./recipe-details";
 
 type Action = "purchase" | "prepare" | "suggest" | "send" | "edit" | "verify" | "review" | "apply_review" | "reopen";
 type ReturnStep = "order" | "shopping";
@@ -45,7 +48,7 @@ function estimate(order: Order) {
 function OrderDialog({ title, children, close }: { title: string; children: ReactNode; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { dialog.current?.showModal(); }, []);
-  return <dialog ref={dialog} aria-label={title} onCancel={event => { event.preventDefault(); close(); }}>
+  return <dialog ref={dialog} aria-label={title} onCancel={event => { event.preventDefault(); event.stopPropagation(); close(); }}>
     <div className="dialog-heading"><h2>{title}</h2><button className="icon-button" onClick={close} aria-label="Fermer"><X size={18} /></button></div>
     {children}
   </dialog>;
@@ -71,12 +74,18 @@ function OrderProductPrice({ product }: { product: Pick<Product, "cents" | "form
   </span>;
 }
 
-function LinePicker({ line, status, sessionVersion, choose, onVerification, onLogin }: {
+function LinePicker({ line, meals, status, sessionVersion, choose, onVerification, onLogin }: {
   status?: OrderOfferStatus;
-  line: ShoppingLine; sessionVersion: number; choose: (changes: Pick<ShoppingLine, "product" | "stock" | "skipped">, remember?: boolean) => void;
+  line: ShoppingLine; meals: Meal[]; sessionVersion: number; choose: (changes: Pick<ShoppingLine, "product" | "stock" | "skipped">, remember?: boolean) => void;
   onVerification: Props["onVerification"]; onLogin: Props["onLogin"];
 }) {
   const [text, setText] = useState(line.label);
+  const [recipesOpen, setRecipesOpen] = useState(false);
+  const key = line.need ? ingredientKey({ name: line.label, unit: line.need.unit }) : null;
+  const relatedMeals = key ? meals.flatMap(meal => {
+    const ingredient = ingredientsFor([meal]).find(item => ingredientKey(item) === key);
+    return ingredient ? [{ meal, ingredient }] : [];
+  }) : [];
   const [results, setResults] = useState<ProductListing[]>([]);
   const [page, setPage] = useState(1);
   const [nextPage, setNextPage] = useState<number | null>(null);
@@ -127,8 +136,14 @@ function LinePicker({ line, status, sessionVersion, choose, onVerification, onLo
   const currentLabel = offerIssue(status);
   return <div className="dialog-form order-picker">
     {line.need && <div className="order-picker-summary">
-      <p><strong>Besoin des menus</strong> · {ingredientAmount(line.need.quantity, line.need.unit)}</p>
-      <p><strong>Reste à acheter</strong> · {ingredientAmount(needed ?? 0, line.need.unit)}</p>
+      <div>
+        <p><strong>Besoin des menus</strong> · {ingredientAmount(line.need.quantity, line.need.unit)}</p>
+        <p><strong>Reste à acheter</strong> · {ingredientAmount(needed ?? 0, line.need.unit)}</p>
+      </div>
+      {relatedMeals.length > 0 && <button type="button" className="icon-button" aria-label="Voir les recettes associées"
+        title="Voir les recettes associées" aria-haspopup="dialog" onClick={() => setRecipesOpen(true)}>
+        <BookOpen size={18} aria-hidden="true" />
+      </button>}
     </div>}
     {line.product && <div className="order-picker-product">
       <ProductThumbnail key={line.product.image} product={line.product} />
@@ -168,6 +183,14 @@ function LinePicker({ line, status, sessionVersion, choose, onVerification, onLo
     })}
     {nextPage && <button className="button" onClick={() => setPage(nextPage)}>Charger plus de produits</button>}
 
+    {recipesOpen && key && <OrderDialog title={`Recettes avec ${line.label}`} close={() => setRecipesOpen(false)}>
+      <div className="order-related-recipes">
+        {relatedMeals.map(({ meal, ingredient }, index) => <details key={meal.id} open={index === 0}>
+          <summary><strong>{meal.recipe.title}</strong><span className="muted small">{ingredientAmount(ingredient.quantity, ingredient.unit)}</span></summary>
+          <div className="recipe-detail"><RecipeDetails meal={meal} highlightedIngredient={key} /></div>
+        </details>)}
+      </div>
+    </OrderDialog>}
   </div>;
 }
 
@@ -590,9 +613,15 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, on
         <div className="order-detail-scroll" ref={scroll} tabIndex={0} aria-label="Contenu de la commande">
           {(stage === 0 || stage === 3 && !shopping) && <div className="order-sources">
             {selected.meals.length > 0 && <section className="order-source"><h3>Menus</h3><ul>{selected.meals.map(meal =>
-              <li key={meal.id}><span>{meal.recipe.title}</span><small className="muted">{count(meal.portions, "portion")}</small></li>)}</ul></section>}
+              <li key={meal.id}>
+                <BasketThumbnail recipe key={selected.mealImages?.[meal.id]} image={selected.mealImages?.[meal.id]} />
+                <div className="cart-copy"><strong>{meal.recipe.title}</strong><small className="muted">{count(meal.portions, "portion")}</small></div>
+              </li>)}</ul></section>}
             {selected.products.length > 0 && <section className="order-source"><h3>Produits supplémentaires</h3><ul>{selected.products.map(product =>
-              <li key={product.id}><span>{product.name}</span><small className="muted">{lineAmount({ product })}</small></li>)}</ul></section>}
+              <li key={product.id}>
+                <BasketThumbnail key={product.image} image={product.image} />
+                <div className="cart-copy"><strong>{product.name}</strong><small className="muted">{lineAmount({ product })}</small></div>
+              </li>)}</ul></section>}
           </div>}
           {stage === 1 && !shopping && <>
             <div className="order-list-heading">
@@ -688,7 +717,7 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, on
       close={() => { if (!pending) { setReport(null); setFeedback(""); } }}
       search={line => { setReport(null); setPicker(line); }} apply={keys => applyReview(report, keys)} />}
     {picker && <OrderDialog title={picker.label} close={() => setPicker(null)}>
-      <LinePicker line={picker} status={selected.offerChecks?.[picker.key]} sessionVersion={sessionVersion} onLogin={onLogin}
+      <LinePicker line={picker} meals={selected.meals} status={selected.offerChecks?.[picker.key]} sessionVersion={sessionVersion} onLogin={onLogin}
         onVerification={verification => { setPicker(null); onVerification(verification); }}
         choose={(change, remember) => { setPicker(null); void edit(picker, change, remember); }} />
     </OrderDialog>}

@@ -1,5 +1,11 @@
 export const releases = [
   {
+    version: "0.3.10",
+    date: "6 décembre 2026",
+    changes: ["Accès aux recettes associées à chaque ingrédient depuis la recherche d’un équivalent Auchan.",
+      "Les menus et les produits supplémentaires s’affichent dans deux listes illustrées, avec les menus en premier."],
+  },
+  {
     version: "0.3.9",
     date: "6 décembre 2026",
     changes: ["Réutilisation des équivalents Auchan choisis ou achetés et repères de semaine dans la liste des commandes.",

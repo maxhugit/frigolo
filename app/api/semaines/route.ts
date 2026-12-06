@@ -1,20 +1,14 @@
 import { z } from "zod";
 import { db } from "@/lib/database";
 import { basketSchema, emptyBasket, ingredientKey, ingredientsFor, mondaySchema, type Versioned } from "@/lib/domain";
-import { recipeImageStatus, recipeImageUrl } from "@/lib/recipe-images";
+import { readyMealImages } from "@/lib/recipe-images";
 import { pendingTransfer, transferIsActive } from "@/lib/order-transfer-state";
 
 export const runtime = "nodejs";
 
 const updateSchema = z.object({ week: mondaySchema, revision: z.number().int().min(0), basket: basketSchema });
 function withMealImages(week: string, value: Versioned): Versioned {
-  if (!value.basket.meals.length) return value;
-  const ready = new Set(recipeImageStatus(week).readyImages);
-  const mealImages = Object.fromEntries(value.basket.meals.flatMap(meal => {
-    const url = recipeImageUrl(week, meal.recipe);
-    return ready.has(url) ? [[meal.id, url]] : [];
-  }));
-  return { ...value, mealImages };
+  return { ...value, mealImages: readyMealImages(week, value.basket.meals) };
 }
 
 function read(week: string): Versioned {

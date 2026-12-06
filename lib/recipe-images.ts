@@ -4,7 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
 import { dataDirectory, db } from "./database";
-import { basketSchema, mondayInParis, recipeSchema, shiftWeek, type Recipe } from "./domain";
+import { basketSchema, mondayInParis, recipeSchema, shiftWeek, type Meal, type Recipe } from "./domain";
 import { codexConnected, runCodexTask } from "./menu-generation";
 import { readWeeklyMenus, weeklyMenusPending } from "./weekly-menus";
 
@@ -26,6 +26,15 @@ function imagePath(id: string) {
 
 export function recipeImageUrl(week: string, recipe: Recipe) {
   return recipeImageRoute + imageId(week, recipe);
+}
+
+export function readyMealImages(week: string, meals: Meal[]) {
+  if (!meals.length) return undefined;
+  const ready = new Set(recipeImageStatus(week).readyImages);
+  return Object.fromEntries(meals.flatMap(meal => {
+    const url = recipeImageUrl(week, meal.recipe);
+    return ready.has(url) ? [[meal.id, url]] : [];
+  }));
 }
 
 export function enqueueRecipeImages(week: string, recipes: Recipe[]) {

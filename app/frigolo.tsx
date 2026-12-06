@@ -5,9 +5,11 @@ import Image from "next/image";
 import { ArrowRight, BookOpen, CalendarDays, Check, ChevronLeft, ChevronRight, Gauge, Leaf, ListFilter, Lock, Moon, Plus, Search, ShoppingBag, ShoppingBasket, Sparkles, Star, Sun, Utensils, X } from "lucide-react";
 import { z } from "zod";
 import { compareProducts, productSorts, sampleProducts, type AuchanVerification, type CatalogueResult, type ProductListing, type ProductSort } from "@/lib/catalogue";
-import { cookingMethods, emptyBasket, euro, ingredientsFor, lowCalorieLimit, mealCategories, mealSchema, mondayInParis, mondaySchema, moments, productIdentity, productSearchText, quantity, recipeCategory, recipeCooking, recipeSchema, relativeWeekLabel, sameProduct, shiftWeek, suggestionSchema, weeklyMenuCount, weekLabel, type Basket, type CookingMethod, type Meal, type MealCategory, type Moment, type Product, type ShoppingHistory, type Suggestion, type Versioned } from "@/lib/domain";
+import { cookingMethods, emptyBasket, euro, lowCalorieLimit, mealCategories, mealSchema, mondayInParis, mondaySchema, moments, productIdentity, productSearchText, recipeCategory, recipeCooking, recipeSchema, relativeWeekLabel, sameProduct, shiftWeek, suggestionSchema, weeklyMenuCount, weekLabel, type Basket, type CookingMethod, type Meal, type MealCategory, type Moment, type Product, type ShoppingHistory, type Suggestion, type Versioned } from "@/lib/domain";
 
 import { Commandes, type OrderBasketSelection } from "./commandes";
+import { BasketThumbnail } from "./basket-thumbnail";
+import { RecipeDetails } from "./recipe-details";
 import { frigoloTabs, type FrigoloTab } from "@/lib/navigation";
 import { releases } from "@/lib/releases";
 import { themeStorageKey } from "@/lib/theme";
@@ -52,14 +54,6 @@ function Modal({ title, children, onClose, className }: {
     </div>
     {children}
   </dialog>;
-}
-
-function BasketThumbnail({ image, recipe = false }: { image?: string; recipe?: boolean }) {
-  const [failed, setFailed] = useState(false);
-  return <span className="cart-thumbnail" data-recipe={recipe || undefined} aria-hidden="true">
-    {image && !failed ? <Image src={image} alt="" width={64} height={64} unoptimized onError={() => setFailed(true)} />
-      : recipe ? <Utensils size={20} /> : <ShoppingBag size={20} />}
-  </span>;
 }
 
 function BasketPanel({ basket, week, pending, images, edit, remove, adjust, navigate, error }: {
@@ -825,13 +819,7 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
 
     {recipeDetail && <Modal title={recipeDetail.recipe.title} onClose={() => setRecipeDetail(null)}>
       <div className="recipe-detail">
-        <p className="muted">{recipeCategory(recipeDetail.recipe)} · {recipeDetail.portions} portions · {recipeDetail.recipe.minutes} min
-          {recipeCooking(recipeDetail.recipe) && ` · ${recipeCooking(recipeDetail.recipe)}`}</p>
-        <h3>Ingrédients</h3>
-        <ul>{ingredientsFor([recipeDetail]).map(item => <li key={item.name + item.unit}>{quantity(item.quantity)} {item.unit} · {item.name}</li>)}</ul>
-        <h3>Préparation</h3>
-        {recipeDetail.recipe.steps?.length ? <ol>{recipeDetail.recipe.steps.map((step, index) => <li key={index}>{step}</li>)}</ol>
-          : <p>Cette recette ne contient pas d’étapes de préparation.</p>}
+        <RecipeDetails meal={recipeDetail} />
         {(() => {
           const mealId = recipeDetail.id;
           if (!mealId) return null;

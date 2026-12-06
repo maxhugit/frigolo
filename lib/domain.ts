@@ -142,6 +142,7 @@ export type Order = {
   id: string;
   week: string;
   meals: Meal[];
+  mealImages?: Record<string, string>;
   products: Product[];
   ingredientProducts: Basket["ingredientProducts"];
   shoppingPlan?: ShoppingLine[];

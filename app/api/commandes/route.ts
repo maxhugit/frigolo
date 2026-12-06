@@ -10,6 +10,8 @@ import { offerCheckLifetime, readOfferChecks, recordOfferChecks, reviewShoppingO
 import { withOfferPresentation } from "@/lib/pack-contents";
 import { importPurchasedPreferences, rememberIngredientChoice, rememberPurchasedIngredients, suggestHabitualIngredient } from "@/lib/ingredient-preferences";
 
+import { readyMealImages } from "@/lib/recipe-images";
+
 export const runtime = "nodejs";
 const headers = { "Cache-Control": "no-store" };
 const lineKey = z.string().min(1).max(240);
@@ -60,7 +62,10 @@ export function GET() {
     });
   }
   past.sort((a, b) => (b.purchase?.date ?? b.week).localeCompare(a.purchase?.date ?? a.week) || b.id.localeCompare(a.id));
-  return Response.json({ orders: [...active, ...past.slice(0, 7)] }, { headers });
+  const orders = [...active, ...past.slice(0, 7)].map(order => ({
+    ...order, mealImages: readyMealImages(order.week, order.meals),
+  }));
+  return Response.json({ orders }, { headers });
 }
 
 function write(week: string, revision: number, next: Basket, { clearTransfer = false, remember }: {
