@@ -1,14 +1,12 @@
-import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
-import { promisify } from "node:util";
 import { join } from "node:path";
 import { load } from "cheerio";
-import type { ProductListing } from "./catalogue";
+import type { AuchanVerification, ProductListing } from "./catalogue";
+import { startAuchanLogin } from "./auchan-session";
 
 const origin = "https://www.auchan.fr";
 export const maxAuchanPage = 1000;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const runFile = promisify(execFile);
 
 export function auchanConfig() {
   const { AUCHAN_SELLER_ID: sellerId, AUCHAN_SESSION_DIR: sessionDir, AUCHAN_SEED_COOKIE_FILE: seedFile,
@@ -20,6 +18,9 @@ export function auchanConfig() {
 
 type Config = NonNullable<ReturnType<typeof auchanConfig>>;
 export class AuchanSessionError extends Error {}
+export class AuchanVerificationError extends Error {
+  constructor(public readonly verification: AuchanVerification) { super(); }
+}
 
 function productImage(source?: string) {
   if (!source) return undefined;
@@ -81,12 +82,41 @@ async function cookieFrom(path: string | undefined) {
 }
 
 let confirmed: { cookie: string; until: number } | undefined;
-let renewal: Promise<string> | undefined;
-let nextRenewal = 0;
 
-async function get(url: URL, cookie: string, accept: string, signal = AbortSignal.timeout(8000)) {
-  return fetch(url, { headers: { Cookie: cookie, Accept: accept, "X-Requested-With": "XMLHttpRequest" },
+async function get(url: URL, cookie: string, accept: string, signal = AbortSignal.timeout(8000), ajax = true) {
+  return fetch(url, { headers: { Cookie: cookie, Accept: accept, ...(ajax ? { "X-Requested-With": "XMLHttpRequest" } : {}) },
     redirect: "manual", cache: "no-store", signal });
+}
+
+async function searchPage(url: URL, cookie: string, signal: AbortSignal) {
+  const redirectStatus = [301, 302, 307, 308];
+  const ajax = await get(url, cookie, "text/html", signal);
+  if (!redirectStatus.includes(ajax.status)) {
+    if (!ajax.ok || !ajax.headers.get("content-type")?.includes("text/html")) {
+      await ajax.body?.cancel();
+      throw Error("Recherche Auchan indisponible.");
+    }
+    const html = await ajax.text();
+    if (html.trim()) return html;
+  } else {
+    await ajax.body?.cancel();
+  }
+
+  // Some keywords lead to a category and the partial response has an empty body.
+  const page = url.searchParams.get("page");
+  let destination = url;
+  for (let redirects = 0; redirects < 4; redirects++) {
+    const response = await get(destination, cookie, "text/html", signal, false);
+    if (response.ok && response.headers.get("content-type")?.includes("text/html")) return response.text();
+    const location = response.headers.get("location");
+    await response.body?.cancel();
+    if (!redirectStatus.includes(response.status) || !location) break;
+    const next = new URL(location, destination);
+    if (next.origin !== origin || next.username || next.password || !/^\/(?:[\w%-]+\/)*ca-n\d+\/?$/i.test(next.pathname)) break;
+    if (page) next.searchParams.set("page", page);
+    destination = next;
+  }
+  throw Error("Recherche Auchan indisponible.");
 }
 
 async function authenticated(cookie: string) {
@@ -101,20 +131,13 @@ async function authenticated(cookie: string) {
 
 async function renew(config: Config) {
   if (!config.credentialsFile) throw new AuchanSessionError();
-  if (renewal) return renewal;
-  if (Date.now() < nextRenewal) throw new AuchanSessionError();
-  nextRenewal = Date.now() + 15 * 60_000;
-  renewal = (async () => {
-    try {
-      await runFile(process.execPath, [join(process.cwd(), "scripts/auchan-login.mjs")], {
-        timeout: 43_000, maxBuffer: 1024,
-      });
-    } catch { throw new AuchanSessionError(); }
-    const cookie = await cookieFrom(join(config.sessionDir, "session.cookie"));
-    if (!cookie || !await authenticated(cookie)) throw new AuchanSessionError();
-    return cookie;
-  })().finally(() => { renewal = undefined; });
-  return renewal;
+  const result = await startAuchanLogin();
+  if (typeof result === "object") throw new AuchanVerificationError(result);
+  if (result === "store_mismatch") throw new AuchanSessionError("Auchan est connecté, mais la livraison depuis le magasin configuré n’a pas été confirmée.");
+  if (result !== "connected") throw new AuchanSessionError();
+  const cookie = await cookieFrom(join(config.sessionDir, "session.cookie"));
+  if (!cookie || !await authenticated(cookie)) throw new AuchanSessionError();
+  return cookie;
 }
 
 export async function searchAuchan(config: Config, keyword: string, firstPage: number, signal: AbortSignal) {
@@ -128,15 +151,9 @@ export async function searchAuchan(config: Config, keyword: string, firstPage: n
   for (let page = firstPage; page <= lastPage; page++) {
     if (page > 1) url.searchParams.set("page", String(page));
     try {
-      const response = await get(url, cookie, "text/html", searchSignal);
-      if (!response.ok || !response.headers.get("content-type")?.includes("text/html")) {
-        await response.body?.cancel();
-        throw Error("Recherche Auchan indisponible.");
-      }
-      const result = parseAuchanPage(await response.text(), config.sellerId);
+      const result = parseAuchanPage(await searchPage(url, cookie, searchSignal), config.sellerId);
       for (const product of result.products) products.set(product.id, product);
       if (!result.hasNextPage || page === maxAuchanPage) return { products: [...products.values()], nextPage: null };
-      if (products.size >= 24) return { products: [...products.values()], nextPage: page + 1 };
     } catch (error) {
       if (page === firstPage) throw error;
       return { products: [...products.values()], nextPage: page };

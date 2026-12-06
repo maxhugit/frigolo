@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Image from "next/image";
-import { ArrowDownToLine, ArrowRight, BookOpen, CalendarDays, Check, ChevronLeft, ChevronRight, Plus, Search, ShoppingBag, ShoppingBasket, Sparkles, Star, Utensils, X } from "lucide-react";
+import { ArrowDownToLine, ArrowRight, BookOpen, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Plus, Search, ShoppingBag, ShoppingBasket, Sparkles, Star, Utensils, X } from "lucide-react";
 import { z } from "zod";
-import { sampleProducts, type CatalogueResult, type ProductListing } from "@/lib/catalogue";
+import { sampleProducts, type AuchanVerification, type CatalogueResult, type ProductListing } from "@/lib/catalogue";
 import { cookingMethods, emptyBasket, euro, ingredientsFor, mealCategories, mealSchema, mondayInParis, mondaySchema, moments, productIdentity, productSearchText, quantity, recipeCategory, recipeCooking, recipeSchema, relativeWeekLabel, sameProduct, shiftWeek, suggestionSchema, weeklyMenuCount, weekLabel, type Basket, type CookingMethod, type Meal, type MealCategory, type Moment, type Product, type ShoppingHistory, type Suggestion, type Versioned } from "@/lib/domain";
 
 type PageName = "Menus" | "Produits" | "Commande" | "À cuisiner";
@@ -72,7 +72,7 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
   const [stored, setStored] = useState<Versioned | null>(null);
   const [retry, setRetry] = useState(0);
   const [page, setPage] = useState<PageName>("Menus");
-  const [category, setCategory] = useState<MealCategory | "Tous">("Tous");
+  const [categories, setCategories] = useState<MealCategory[]>([]);
   const [cooking, setCooking] = useState<CookingMethod | "">("");
   const [calories, setCalories] = useState("");
   const [time, setTime] = useState("");
@@ -94,8 +94,11 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
   const [exclusions, setExclusions] = useState("");
   const [generating, setGenerating] = useState(false);
   const [generationError, setGenerationError] = useState("");
-  const [dialog, setDialog] = useState<"product" | "generate" | null>(null);
-  const [formError, setFormError] = useState("");
+  const [generatingDialog, setGeneratingDialog] = useState(false);
+  const [verification, setVerification] = useState<AuchanVerification | null>(null);
+  const [showVerification, setShowVerification] = useState(false);
+  const [verificationBusy, setVerificationBusy] = useState(false);
+  const [verificationError, setVerificationError] = useState("");
   const [mobileCart, setMobileCart] = useState(false);
   const [recipeDetail, setRecipeDetail] = useState<RecipeDetail | null>(null);
   const [selected, setSelected] = useState<Meal | null>(null);
@@ -205,11 +208,21 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
         }
         if (!response.ok) {
           const data = await response.json().catch(() => null);
-          if (!controller.signal.aborted) setCatalogueError(data?.error ?? "Le catalogue est indisponible.");
+          if (!controller.signal.aborted) {
+            if (data?.status === "auchan_code_required") {
+              setVerification(data);
+              setVerificationError("");
+              setShowVerification(true);
+            } else {
+              setCatalogueError(data?.error ?? "Le catalogue est indisponible.");
+            }
+          }
           return;
         }
         const result = await response.json() as CatalogueResult;
         if (!controller.signal.aborted) {
+          setVerification(null);
+          setShowVerification(false);
           setCatalogue(previous => {
             if (cataloguePage === 1 || previous?.source !== "auchan" || result.source !== "auchan") return result;
             const products = new Map([...previous.products, ...result.products].map(product => [product.id, product]));
@@ -269,7 +282,7 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
   const weekly = weeklyMenus?.week === week ? weeklyMenus : null;
   const readyImages = new Set(weekly?.readyImages);
   const visibleRecipes = [...(generated[week] ?? []), ...(weekly?.recipes ?? [])].filter(recipe =>
-    (category === "Tous" || category === recipeCategory(recipe)) &&
+    (!categories.length || categories.includes(recipeCategory(recipe))) &&
     (!cooking || cooking === recipeCooking(recipe)) &&
     (!calories || recipe.calories !== null && recipe.calories <= Number(calories)) &&
     (!time || recipe.minutes <= Number(time)) && (!vegetarian || recipe.vegetarian)
@@ -400,24 +413,48 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
     setGenerating(true); setGenerationError(""); setNotice("");
     try {
       const result = await fetch("/api/suggestions", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ week, moment: null, category: category === "Tous" ? null : category, cooking: cooking || null,
+        body: JSON.stringify({ week, moment: null, categories, cooking: cooking || null,
           maxCalories: calories ? Number(calories) : null, maxMinutes: time ? Number(time) : null, vegetarian, exclusions }) });
       const value = await result.json();
       if (!result.ok) throw Error(value.error || "La génération a échoué.");
       const recipes = z.array(suggestionSchema).min(1).max(3).parse(value.recipes);
       setGenerated(items => ({ ...items, [week]: [...recipes, ...(items[week] ?? [])].slice(0, 30) }));
       setPhotoReload(value => value + 1);
-      setDialog(null); setNotice(`${recipes.length} suggestion(s) ajoutée(s). Les calories générées sont estimées.`);
+      setGeneratingDialog(false); setNotice(`${recipes.length} suggestion(s) ajoutée(s). Les calories générées sont estimées.`);
     } catch (reason) {
       setGenerationError(reason instanceof Error ? reason.message : "La génération a échoué.");
     } finally { setGenerating(false); }
   }
-  async function manualProduct(event: FormEvent<HTMLFormElement>) {
+  async function verifyAuchan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    const product = { id: crypto.randomUUID(), name: String(data.get("name") ?? "").trim(), format: String(data.get("format") ?? "").trim(), units: Number(data.get("units")), cents: null };
-    if (!product.name || !product.format) { setFormError("Indique un nom et un format."); return; }
-    if (await save({ ...basket, products: [...basket.products, product], validated: false }, "Produit ajouté au panier.")) setDialog(null);
+    if (!verification || verificationBusy) return;
+    const form = event.currentTarget;
+    const code = String(new FormData(form).get("code") ?? "");
+    setVerificationBusy(true);
+    setVerificationError("");
+    try {
+      const response = await fetch("/api/catalogue", { method: "POST", redirect: "manual",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: verification.id, code }) });
+      if (requiresLogin(response)) {
+        setShowVerification(false);
+        setError("Ta session Frigolo a expiré. Reconnecte-toi pour terminer la connexion Auchan.");
+        setLoginRequired(true);
+        return;
+      }
+      const result = await response.json();
+      if (response.ok && result.status === "connected") {
+        setVerification(null);
+        setShowVerification(false);
+        setCatalogueRetry(value => value + 1);
+      } else if (result.status === "closed") {
+        setVerification(null);
+        setShowVerification(false);
+        setCatalogueError(result.error);
+      } else {
+        setVerificationError(result.error ?? "Impossible de vérifier le code.");
+      }
+    } catch { setVerificationError("Impossible de joindre Frigolo. Réessaie."); }
+    finally { form.reset(); setVerificationBusy(false); }
   }
   function markPurchased() {
     if (!basket.validated || !count) return;
@@ -463,7 +500,7 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
           </button>
           <button className="icon-button" disabled={pending || week >= lastWeek} aria-label="Semaine suivante" onClick={() => changeWeek(shiftWeek(week, 7))}><ChevronRight size={17} /></button>
         </div>
-        <button className="button header-basket" onClick={() => window.matchMedia("(max-width: 720px)").matches ? setMobileCart(true) : desktopCart.current?.focus()}><ShoppingBasket size={18} />Panier <span>{count}</span></button>
+        <button className="button header-basket" aria-label={`Panier, ${count} éléments`} onClick={() => window.matchMedia("(max-width: 720px)").matches ? setMobileCart(true) : desktopCart.current?.focus()}><ShoppingBasket size={18} /><span className="basket-label">Panier</span><span className="basket-count">{count}</span></button>
       </div>
     </div></header>
     <nav className="nav" aria-label="Sections"><div className="nav-inner">
@@ -487,13 +524,21 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
           <button className="text-button" onClick={() => setShoppingRetry(value => value + 1)}>Réessayer</button>
         </div>}
         {page === "Menus" && <>
-          <div className="heading"><div><h1>Menus de la semaine</h1><p>Choisis les repas que tu veux préparer.</p></div>
-            <div className="order-actions">
-              <button className="button primary" onClick={() => { setGenerationError(""); setDialog("generate"); }}><Sparkles size={17} /> Générer des menus</button>
-            </div></div>
+          <div className="menu-actions">
+            <button className="button primary" onClick={() => { setGenerationError(""); setGeneratingDialog(true); }}><Sparkles size={17} /> Générer des menus</button>
+            <details className="meal-filter">
+              <summary className="button">Types de repas{categories.length > 0 && ` (${categories.length})`} <ChevronDown size={16} /></summary>
+              <fieldset className="surface"><legend className="sr-only">Types de repas</legend>
+                {mealCategories.map(name => <label key={name}><input type="checkbox" checked={categories.includes(name)}
+                  onChange={event => {
+                    const checked = event.target.checked;
+                    setCategories(values => checked ? [...values, name] : values.filter(value => value !== name));
+                  }} />{name}</label>)}
+                {categories.length > 0 && <button type="button" className="text-button" onClick={() => setCategories([])}>Afficher tous les types</button>}
+              </fieldset>
+            </details>
+          </div>
           <div className="filters">
-            <div className="chips" aria-label="Type de repas">{(["Tous", ...mealCategories] as const).map(name =>
-              <button key={name} aria-pressed={category === name} onClick={() => setCategory(name)}>{name}</button>)}</div>
             <div className="filter-fields">
               <select aria-label="Type de cuisson" value={cooking} onChange={event => setCooking(event.target.value as CookingMethod | "")}>
                 <option value="">Type de cuisson</option>{cookingMethods.map(method => <option key={method}>{method}</option>)}
@@ -522,16 +567,13 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
             </article>)}
           </div>
           {!visibleRecipes.length && weekly && (!weekly.enabled || !preparingWeek || weekly.recipes.length > 0) &&
-            <p className="empty">{(category !== "Tous" || cooking || calories || time || vegetarian) ? "Aucun menu ne correspond à ces filtres." : "Aucune suggestion pour cette semaine."}</p>}
+            <p className="empty">{(categories.length || cooking || calories || time || vegetarian) ? "Aucun menu ne correspond à ces filtres." : "Aucune suggestion pour cette semaine."}</p>}
         </>}
 
         {page === "Produits" && <>
-          <div className="heading"><div><h1>Produits</h1>
-            {demo && <p>Catalogue de démonstration</p>}
-            {liveCatalogue && <p>{liveCatalogue.store} · {liveCatalogue.service === "LAD" ? "Livraison" : "Drive"}</p>}
-          </div>
-          <button className="button" disabled={busy} onClick={() => { setFormError(""); setDialog("product"); }}><Plus size={17} /> Saisir un produit</button></div>
           <label className="search"><Search size={20} /><span className="sr-only">Rechercher un produit</span><input type="search" maxLength={100} value={search} onChange={event => { setCataloguePage(1); setSearch(event.target.value); }} placeholder="Lait, pommes, lessive…" /></label>
+          {verification && !showVerification && <button type="button" className="button" onClick={() => setShowVerification(true)}>Saisir le code Auchan</button>}
+          {demo && <p className="muted small">Catalogue de démonstration</p>}
           {catalogueError && <p className="feedback error" role="alert">{catalogueError}
             <button type="button" className="text-button" onClick={() => setCatalogueRetry(value => value + 1)}>Réessayer</button>
           </p>}
@@ -605,7 +647,6 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
           </section>
         </>}
         {page === "À cuisiner" && <>
-          <div className="heading"><div><h1>À cuisiner</h1><p>Repas achetés pour la semaine du {weekLabel(week)}</p></div></div>
           <div className="surface order-box">
             <h2>Repas à faire</h2>
             {!toCook.length && <p className="muted">{basket.purchases.length ? "Tous les repas de cette semaine ont été réalisés." : "Confirme d’abord un achat dans l’onglet Commande."}</p>}
@@ -657,7 +698,7 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
         <button className="button primary full" disabled={busy}>Enregistrer dans la semaine</button>
       </form>
     </Modal>}
-    {dialog === "generate" && <Modal title="Générer des menus" onClose={() => { if (!generating) setDialog(null); }}>
+    {generatingDialog && <Modal title="Générer des menus" onClose={() => { if (!generating) setGeneratingDialog(false); }}>
       <form className="dialog-form" onSubmit={generateMenus}>
         <p className="muted">Codex utilise les filtres sélectionnés. La génération utilise le compte ChatGPT connecté à Frigolo.</p>
         <label>Ingrédients à éviter<input value={exclusions} onChange={event => setExclusions(event.target.value)} maxLength={180} placeholder="Par exemple, champignons et olives" disabled={generating} /></label>
@@ -666,13 +707,15 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
         <button className="button primary full" disabled={generating}><Sparkles size={17} /> {generating ? "Génération en cours" : "Suggérer trois menus"}</button>
       </form>
     </Modal>}
-    {dialog === "product" && <Modal title="Ajouter un produit" onClose={() => { if (!pending) setDialog(null); }}>
-      <form className="dialog-form" onSubmit={manualProduct}>
-        <label>Nom du produit<input name="name" required maxLength={100} placeholder="Café moulu" /></label>
-        <div className="form-row"><label>Format<input name="format" required maxLength={60} placeholder="Paquet de 250 g" /></label>
-        <label>Quantité<input name="units" type="number" min="1" max="99" defaultValue="1" required /></label></div>
-        {(formError || error) && <p role="alert" className="error">{formError || error}</p>}
-        <button className="button primary full" disabled={busy}>Ajouter au panier</button>
+    {verification && showVerification && <Modal title="Connexion Auchan" onClose={() => {
+      if (!verificationBusy) setShowVerification(false);
+    }}>
+      <form className="dialog-form" onSubmit={verifyAuchan}>
+        <p>Auchan demande un code de vérification pour reprendre la recherche.</p>
+        <label>Code à six chiffres<input name="code" inputMode="numeric" autoComplete="one-time-code"
+          pattern="[0-9]{6}" maxLength={6} required autoFocus disabled={verificationBusy} /></label>
+        {verificationError && <p className="error" role="alert">{verificationError}</p>}
+        <button className="button primary full" disabled={verificationBusy}>{verificationBusy ? "Vérification…" : "Valider le code"}</button>
       </form>
     </Modal>}
   </div>;

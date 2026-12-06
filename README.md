@@ -21,7 +21,7 @@ npm run check
 ## Parcours
 
 - **Menus** · filtre les recettes par catégorie, cuisson, calories, durée ou régime. Choisis ensuite le moment et les portions pour la semaine.
-- **Produits** · compare les conditionnements illustrés ou saisis un produit. Les favoris correspondant à la recherche passent en premier, suivis des produits déjà achetés.
+- **Produits** · compare les conditionnements illustrés. Les favoris correspondant à la recherche passent en premier, suivis des produits déjà achetés.
 - **Commande** · vérifie la liste consolidée, valide le panier, puis télécharge les courses. **Confirmer l’achat** ajoute son contenu à l’historique, accessible depuis cet onglet quelle que soit la semaine sélectionnée.
 - **À cuisiner** · ouvre une recette achetée pour voir les quantités et la préparation. Marque-la comme réalisée pour la retirer des repas à faire. Les produits achetés restent consultables pour la semaine sélectionnée.
 
@@ -41,7 +41,7 @@ Configure `AUCHAN_SELLER_ID` avec l’identifiant du vendeur Auchan pour la livr
 
 Le volume privé `frigolo-auchan` conserve le profil de connexion et le cookie. Crée un fichier `credentials.json` dans ce volume, avec les champs JSON `email` et `password`. Donne-lui le mode `0600` et l’utilisateur du conteneur comme propriétaire. `AUCHAN_CREDENTIALS_FILE` désigne ce fichier et `AUCHAN_SESSION_DIR` désigne le volume. Les identifiants restent sur Unraid.
 
-À la première recherche ou quand la session expire, Chromium ouvre la page de connexion officielle Auchan. Après connexion, Frigolo vérifie les offres du magasin avant d’enregistrer la session. Si Auchan exige une vérification par code ou bloque la connexion, Frigolo indique que la session doit être reconnectée. Pour réutiliser une session autorisée existante, monte un fichier privé contenant son en-tête Cookie et configure `AUCHAN_SEED_COOKIE_FILE`. Pour vérifier l’ouverture de session depuis le conteneur, utilise `docker compose exec frigolo node scripts/auchan-login.mjs`.
+À la première recherche ou quand la session expire, Chromium ouvre la page de connexion officielle Auchan. Après connexion, Frigolo vérifie les offres du magasin avant d’enregistrer la session. Si Auchan exige un code, Frigolo affiche une fenêtre de vérification et reprend la recherche une fois la session enregistrée. Le code est transmis au navigateur côté serveur pour la connexion en cours. Pour réutiliser une session autorisée existante, monte un fichier privé contenant son en-tête Cookie et configure `AUCHAN_SEED_COOKIE_FILE`.
 
 ### Catalogue Carrefour
 

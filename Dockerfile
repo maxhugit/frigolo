@@ -10,7 +10,7 @@ FROM node:24-bookworm-slim AS app
 WORKDIR /app
 ENV NODE_ENV=production HOSTNAME=0.0.0.0 PORT=3000 FRIGOLO_DATA_DIR=/app/data CODEX_HOME=/app/codex NEXT_TELEMETRY_DISABLED=1
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates chromium \
+    && apt-get install -y --no-install-recommends ca-certificates chromium xdotool xvfb \
     && apt-get clean \
     && find /var/lib/apt/lists -mindepth 1 -delete
 COPY codex-cli/package*.json /opt/frigolo-codex/

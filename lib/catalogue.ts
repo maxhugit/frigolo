@@ -1,6 +1,7 @@
 import type { Product } from "./domain";
 
 export type ProductListing = Product & { image?: string; unitPrice?: string };
+export type AuchanVerification = { status: "auchan_code_required"; id: string; expiresAt: number; error?: string };
 export type CatalogueResult =
   | { source: "demo"; products: ProductListing[] }
   | { source: "carrefour"; store: string; service: "LAD" | "DRIVE"; products: ProductListing[] }

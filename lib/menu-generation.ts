@@ -15,6 +15,7 @@ export const criteriaSchema = z.object({
   vegetarian: z.boolean(),
   exclusions: z.string().trim().max(180),
   category: z.enum(mealCategories).nullable().optional(),
+  categories: z.array(z.enum(mealCategories)).max(mealCategories.length).optional(),
   cooking: z.enum(cookingMethods).nullable().optional(),
 });
 export type MenuCriteria = z.infer<typeof criteriaSchema>;
@@ -65,7 +66,7 @@ export async function generateRecipes(criteria: MenuCriteria, count: number, exc
       "Donne les quantités d’ingrédients pour une seule portion, hors condiments usuels si nécessaire.",
       "Pour les unités à la pièce, une fraction est possible. Indique les étapes complètes et la durée totale.",
       "Les calories sont une estimation prudente par portion. Renseigne null si impossible à estimer.",
-      "Respecte strictement les exclusions et les autres critères. Un critère null signifie aucune contrainte.",
+      "Respecte strictement les exclusions et les autres critères. Le champ categories indique les catégories autorisées. Une liste vide ou un critère null signifie aucune contrainte.",
       "Précise la catégorie réelle et le mode de cuisson principal. Petit déjeuner correspond à Matin. Entrée et Dessert peuvent être servis à Midi ou Soir.",
       "Le foyer ne dispose ni d’un air fryer ni d’un micro-ondes. N’en fais usage à aucune étape, y compris pour réchauffer ou décongeler.",
       minimumCookit ? `Au moins ${minimumCookit} plat(s) doivent être prêts en 30 minutes maximum avec le Bosch Cookit.` : "",
@@ -75,11 +76,12 @@ export async function generateRecipes(criteria: MenuCriteria, count: number, exc
     ].join("\n");
     const { stdout } = await runCodexTask(prompt, ["--disable", "image_generation", "--output-schema", schema], workspace, 90000, signal);
     const { recipes } = responseSchema.parse(JSON.parse(stdout.trim()));
-    const { moment, maxCalories, maxMinutes, vegetarian, category, cooking } = criteria;
+    const { moment, maxCalories, maxMinutes, vegetarian, category, categories, cooking } = criteria;
     return recipes.filter(recipe =>
       !usesUnavailableCooking(recipe) &&
       (!moment || recipe.moment === moment) &&
       (!category || recipe.category === category) && (!cooking || recipe.cooking === cooking) &&
+      (!categories?.length || categories.includes(recipe.category)) &&
       (maxCalories === null || recipe.calories !== null && recipe.calories <= maxCalories) &&
       (maxMinutes === null || recipe.minutes <= maxMinutes) &&
       (!vegetarian || recipe.vegetarian),

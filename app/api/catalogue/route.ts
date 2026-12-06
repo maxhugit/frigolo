@@ -1,4 +1,6 @@
-import { auchanConfig, AuchanSessionError, maxAuchanPage, searchAuchan } from "@/lib/auchan";
+import { z } from "zod";
+import { auchanConfig, AuchanSessionError, AuchanVerificationError, maxAuchanPage, searchAuchan } from "@/lib/auchan";
+import { submitAuchanCode } from "@/lib/auchan-session";
 import { carrefourConfig, searchCarrefour } from "@/lib/carrefour";
 
 export const runtime = "nodejs";
@@ -30,9 +32,36 @@ export async function GET(request: Request) {
       products: keyword.length >= 2 ? await searchCarrefour(config, keyword) : [],
     }, { headers });
   } catch (error) {
+    if (error instanceof AuchanVerificationError) {
+      return Response.json(error.verification, { status: 409, headers });
+    }
     const message = error instanceof AuchanSessionError
-      ? "La session Auchan doit être reconnectée sur Unraid."
+      ? error.message || "Impossible de reconnecter Auchan. Vérifie les identifiants enregistrés sur Unraid."
       : `Le catalogue ${merchant} est indisponible.`;
     return Response.json({ error: message }, { status: 503, headers });
   }
+}
+
+const verification = z.object({ id: z.uuid(), code: z.string().regex(/^\d{6}$/) });
+
+export async function POST(request: Request) {
+  if (!request.headers.get("content-type")?.startsWith("application/json") ||
+      request.headers.get("sec-fetch-site") === "cross-site") {
+    return Response.json({ error: "Requête invalide." }, { status: 400, headers });
+  }
+  if (Number(request.headers.get("content-length")) > 256) return new Response(null, { status: 413, headers });
+  const raw = await request.text();
+  if (raw.length > 256) return new Response(null, { status: 413, headers });
+  let input: unknown;
+  try { input = JSON.parse(raw); } catch { return Response.json({ error: "Code invalide." }, { status: 400, headers }); }
+  const parsed = verification.safeParse(input);
+  if (!parsed.success) return Response.json({ error: "Saisis un code à six chiffres." }, { status: 400, headers });
+  const result = await submitAuchanCode(parsed.data.id, parsed.data.code);
+  if (typeof result === "object") return Response.json(result, { status: 409, headers });
+  if (result === "connected") return Response.json({ status: "connected" }, { headers });
+  if (result === "checking") return Response.json({ error: "Vérification en cours." }, { status: 409, headers });
+  const error = result === "expired" ? "La vérification a expiré. Relance la recherche pour te reconnecter."
+    : result === "store_mismatch" ? "Auchan est connecté, mais la livraison depuis le magasin configuré n’a pas été confirmée."
+    : "La connexion Auchan n’a pas abouti. Relance la recherche pour réessayer.";
+  return Response.json({ error, status: "closed" }, { status: 410, headers });
 }
