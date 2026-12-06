@@ -1,0 +1,75 @@
+name: Vérifier et publier l’image
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: frigolo-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Construire l’image
+        run: docker build --pull --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t frigolo:ci .
+
+      - name: Vérifier Codex et le démarrage de Frigolo
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=$(node -p "require('./codex-cli/package-lock.json').packages['node_modules/@openai/codex'].version")
+          actual=$(docker run --rm frigolo:ci codex --version)
+          test "$actual" = "codex-cli $expected"
+          docker run --rm frigolo:ci sh -ec '
+            test -s /etc/ssl/certs/ca-certificates.crt
+            exec_help=$(codex exec --help)
+            for flag in --output-schema --ignore-user-config --ephemeral --sandbox; do
+              printf "%s\n" "$exec_help" | grep -q -- "$flag"
+            done
+            codex login --help | grep -q -- --device-auth
+            features=$(codex features list)
+            printf "%s\n" "$features" | grep -q "^shell_tool "
+            printf "%s\n" "$features" | grep -q "^unified_exec "
+          '
+          cid=$(docker run -d -p 127.0.0.1::3000 frigolo:ci)
+          cleanup() {
+            if [ "$?" -ne 0 ]; then docker logs "$cid"; fi
+            docker stop "$cid" >/dev/null
+            docker rm "$cid" >/dev/null
+          }
+          trap cleanup EXIT
+          port=$(docker port "$cid" 3000/tcp | cut -d: -f2)
+          curl -fsS --retry 10 --retry-connrefused "http://127.0.0.1:$port/api/semaines?week=2026-12-07" | jq -e '.revision == 0'
+          curl -fsS "http://127.0.0.1:$port/manifest.webmanifest" | jq -e '.display == "standalone"'
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"moment":"Midi","maxCalories":null,"maxMinutes":30,"vegetarian":false,"exclusions":""}' "http://127.0.0.1:$port/api/suggestions")
+          test "$status" = 503
+
+      - name: Publier l’image vérifiée
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag frigolo:ci "$image:sha-$GITHUB_SHA"
+          docker tag frigolo:ci "$image:latest"
+          docker push "$image:sha-$GITHUB_SHA"
+          docker push "$image:latest"

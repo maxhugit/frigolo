@@ -1,0 +1,9 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /codex-cli
+    schedule:
+      interval: daily
+    allow:
+      - dependency-name: "@openai/codex"
+    open-pull-requests-limit: 1

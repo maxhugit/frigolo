@@ -48,3 +48,9 @@ docker compose exec frigolo codex login --device-auth
 Autorise au préalable la connexion par code d’appareil dans les paramètres de sécurité ChatGPT. Ouvre le lien affiché par le terminal et saisis le code sur le site OpenAI. Le volume `frigolo-codex` conserve cette connexion. Il doit rester privé et séparé du volume de n’importe quelle autre installation Codex.
 
 Dans **Menus**, clique sur **Générer des menus**. Frigolo envoie tes filtres et exclusions à Codex et ajoute les suggestions à l’écran pour que tu puisses les sélectionner. L’application protégée doit rester réservée au titulaire qui autorise la génération avec son compte ChatGPT. Les calories générées sont indicatives.
+
+### Mises à jour de Codex CLI
+
+La dépendance est verrouillée dans `codex-cli/package-lock.json`. Dependabot vérifie chaque jour les nouvelles versions et ouvre une pull request. Le workflow **Vérifier et publier l’image** reconstruit Frigolo, vérifie la version et les options Codex utilisées, puis teste le démarrage de l’application. Après fusion sur `main`, il publie l’image vérifiée dans GHCR avec les tags `latest` et `sha-<commit>`.
+
+Les pull requests sont à fusionner après validation. Le conteneur Unraid peut être mis à jour en choisissant une image vérifiée tout en gardant ses deux volumes de données et de connexion.

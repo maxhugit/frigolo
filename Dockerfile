@@ -13,8 +13,10 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
     && apt-get clean \
     && find /var/lib/apt/lists -mindepth 1 -delete
+COPY codex-cli/package*.json /opt/frigolo-codex/
+ENV PATH="/opt/frigolo-codex/node_modules/.bin:${PATH}"
 RUN install -d -o node -g node -m 0700 /app/data /app/codex \
-    && npm install -g @openai/codex@0.174.0 --no-audit --no-fund \
+    && npm ci --prefix /opt/frigolo-codex --omit=dev --no-audit --no-fund \
     && codex --version
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
