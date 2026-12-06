@@ -1,5 +1,10 @@
 export const releases = [
   {
+    version: "0.2.1",
+    date: "6 décembre 2026",
+    changes: ["Tous les filtres de menus dans une seule fenêtre, avec aperçu du nombre de résultats."],
+  },
+  {
     version: "0.2.0",
     date: "6 décembre 2026",
     changes: [

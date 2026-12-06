@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Image from "next/image";
-import { ArrowRight, BookOpen, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Plus, Search, ShoppingBag, ShoppingBasket, Sparkles, Star, Utensils, X } from "lucide-react";
+import { ArrowRight, BookOpen, CalendarDays, Check, ChevronLeft, ChevronRight, ListFilter, Plus, Search, ShoppingBag, ShoppingBasket, Sparkles, Star, Utensils, X } from "lucide-react";
 import { z } from "zod";
 import { compareProducts, productSorts, sampleProducts, type AuchanVerification, type CatalogueResult, type ProductListing, type ProductSort } from "@/lib/catalogue";
 import { cookingMethods, emptyBasket, euro, ingredientsFor, mealCategories, mealSchema, mondayInParis, mondaySchema, moments, productIdentity, productSearchText, quantity, recipeCategory, recipeCooking, recipeSchema, relativeWeekLabel, sameProduct, shiftWeek, suggestionSchema, weeklyMenuCount, weekLabel, type Basket, type CookingMethod, type Meal, type MealCategory, type Moment, type Product, type ShoppingHistory, type Suggestion, type Versioned } from "@/lib/domain";
@@ -14,6 +14,8 @@ type RecipeDetail = Omit<Meal, "id"> & { id?: string };
 const defaultPortions = 4;
 const mealDraftKey = "frigolo-meal-draft";
 const mealDraftSchema = z.object({ week: mondaySchema, meal: mealSchema });
+const emptyMenuFilters = { categories: [] as MealCategory[], cooking: "" as CookingMethod | "", calories: "", time: "", vegetarian: false };
+type MenuFilters = typeof emptyMenuFilters;
 const auchanStatusLabels = {
   checking: "Vérification Auchan…",
   connected: "Auchan connecté",
@@ -26,12 +28,12 @@ function requiresLogin(response: Response) {
   return response.type === "opaqueredirect" || response.status === 401 || response.status === 403;
 }
 
-function Modal({ title, children, onClose }: {
-  title: string; children: ReactNode; onClose: () => void;
+function Modal({ title, children, onClose, className }: {
+  title: string; children: ReactNode; onClose: () => void; className?: string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { dialog.current?.showModal(); }, []);
-  return <dialog ref={dialog} aria-label={title} onCancel={event => {
+  return <dialog ref={dialog} className={className} aria-label={title} onCancel={event => {
     event.preventDefault();
     onClose();
   }}>
@@ -84,11 +86,8 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
   const [page, setPage] = useState<FrigoloTab>(initialTab);
   const [releaseOpen, setReleaseOpen] = useState(false);
   const [auchanStatus, setAuchanStatus] = useState<keyof typeof auchanStatusLabels>("checking");
-  const [categories, setCategories] = useState<MealCategory[]>([]);
-  const [cooking, setCooking] = useState<CookingMethod | "">("");
-  const [calories, setCalories] = useState("");
-  const [time, setTime] = useState("");
-  const [vegetarian, setVegetarian] = useState(false);
+  const [menuFilters, setMenuFilters] = useState(emptyMenuFilters);
+  const [draftFilters, setDraftFilters] = useState<MenuFilters | null>(null);
   const [search, setSearch] = useState("");
   const searchTerm = search.trim();
   const hasSearch = searchTerm.length >= 2;
@@ -313,12 +312,18 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
   const toCook = basket.purchases.flatMap(purchase => purchase.meals.filter(meal => !meal.done).map(meal => ({ purchase, meal })));
   const weekly = weeklyMenus?.week === week ? weeklyMenus : null;
   const readyImages = new Set(weekly?.readyImages);
-  const visibleRecipes = [...(generated[week] ?? []), ...(weekly?.recipes ?? [])].filter(recipe =>
-    (!categories.length || categories.includes(recipeCategory(recipe))) &&
-    (!cooking || cooking === recipeCooking(recipe)) &&
-    (!calories || recipe.calories !== null && recipe.calories <= Number(calories)) &&
-    (!time || recipe.minutes <= Number(time)) && (!vegetarian || recipe.vegetarian)
-  );
+  const recipes = [...(generated[week] ?? []), ...(weekly?.recipes ?? [])];
+  function matchingRecipes({ categories, cooking, calories, time, vegetarian }: MenuFilters) {
+    return recipes.filter(recipe =>
+      (!categories.length || categories.includes(recipeCategory(recipe))) &&
+      (!cooking || cooking === recipeCooking(recipe)) &&
+      (!calories || recipe.calories !== null && recipe.calories <= Number(calories)) &&
+      (!time || recipe.minutes <= Number(time)) && (!vegetarian || recipe.vegetarian)
+    );
+  }
+  const visibleRecipes = matchingRecipes(menuFilters);
+  const draftCount = draftFilters ? matchingRecipes(draftFilters).length : 0;
+  const activeFilters = Object.values(menuFilters).filter(value => Array.isArray(value) ? value.length > 0 : Boolean(value)).length;
   const query = productSearchText(searchTerm).split(/\s+/).filter(Boolean);
   const favoriteFor = (product: Product) => shopping?.favorites.find(item => sameProduct(item, product));
   const wasPurchased = (product: Product) => shopping?.purchased.some(item => sameProduct(item, product));
@@ -448,6 +453,7 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
   async function generateMenus(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (generating) return;
+    const { categories, cooking, calories, time, vegetarian } = menuFilters;
     setGenerating(true); setGenerationError(""); setNotice("");
     try {
       const result = await fetch("/api/suggestions", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -557,27 +563,9 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
         {page === "Menus" && <>
           <div className="menu-actions">
             <button className="button primary" onClick={() => { setGenerationError(""); setGeneratingDialog(true); }}><Sparkles size={17} /> Générer des menus</button>
-            <details className="meal-filter">
-              <summary className="button">Types de repas{categories.length > 0 && ` (${categories.length})`} <ChevronDown size={16} /></summary>
-              <fieldset className="surface"><legend className="sr-only">Types de repas</legend>
-                {mealCategories.map(name => <label key={name}><input type="checkbox" checked={categories.includes(name)}
-                  onChange={event => {
-                    const checked = event.target.checked;
-                    setCategories(values => checked ? [...values, name] : values.filter(value => value !== name));
-                  }} />{name}</label>)}
-                {categories.length > 0 && <button type="button" className="text-button" onClick={() => setCategories([])}>Afficher tous les types</button>}
-              </fieldset>
-            </details>
-          </div>
-          <div className="filters">
-            <div className="filter-fields">
-              <select aria-label="Type de cuisson" value={cooking} onChange={event => setCooking(event.target.value as CookingMethod | "")}>
-                <option value="">Type de cuisson</option>{cookingMethods.map(method => <option key={method}>{method}</option>)}
-              </select>
-              <select aria-label="Calories par portion" value={calories} onChange={event => setCalories(event.target.value)}><option value="">Calories</option><option value="500">≤ 500 kcal</option><option value="650">≤ 650 kcal</option></select>
-              <select aria-label="Temps total" value={time} onChange={event => setTime(event.target.value)}><option value="">Durée</option><option value="25">≤ 25 min</option><option value="40">≤ 40 min</option></select>
-              <label className="veg"><input type="checkbox" checked={vegetarian} onChange={event => setVegetarian(event.target.checked)} /> Végétarien</label>
-            </div>
+            <button type="button" className="button" aria-haspopup="dialog" onClick={() => setDraftFilters(menuFilters)}>
+              <ListFilter size={17} /> Filtrer{activeFilters > 0 && <span className="basket-count" aria-label={`${activeFilters} filtres actifs`}>{activeFilters}</span>}
+            </button>
           </div>
           {weeklyError && <p className="error" role="status">Impossible de charger les suggestions. Nouvelle tentative dans quelques instants.</p>}
           {weekly?.enabled && preparingWeek && weekly.recipes.length < weeklyMenuCount && <p className="muted small" role="status">
@@ -598,7 +586,7 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
             </article>)}
           </div>
           {!visibleRecipes.length && weekly && (!weekly.enabled || !preparingWeek || weekly.recipes.length > 0) &&
-            <p className="empty">{(categories.length || cooking || calories || time || vegetarian) ? "Aucun menu ne correspond à ces filtres." : "Aucune suggestion pour cette semaine."}</p>}
+            <p className="empty">{activeFilters ? "Aucun menu ne correspond à ces filtres." : "Aucune suggestion pour cette semaine."}</p>}
         </>}
 
         {page === "Produits" && <>
@@ -690,6 +678,55 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
         </span>
       </div>
     </footer>
+
+    {draftFilters && <Modal title="Filtrer les menus" className="menu-filter-dialog" onClose={() => setDraftFilters(null)}>
+      <form className="menu-filter-form" onSubmit={event => {
+        event.preventDefault();
+        setMenuFilters(draftFilters);
+        setDraftFilters(null);
+      }}>
+        <fieldset>
+          <legend>Types de repas</legend>
+          <div className="menu-filter-grid">
+            {mealCategories.map(name => <label className="menu-filter-choice" key={name}>
+              <input type="checkbox" checked={draftFilters.categories.includes(name)} onChange={event => {
+                const categories = event.target.checked ? [...draftFilters.categories, name] : draftFilters.categories.filter(value => value !== name);
+                setDraftFilters({ ...draftFilters, categories });
+              }} />{name}
+            </label>)}
+          </div>
+        </fieldset>
+        <div className="menu-filter-field">
+          <label htmlFor="menu-filter-cooking">Type de cuisson</label>
+          <select id="menu-filter-cooking" value={draftFilters.cooking}
+            onChange={event => setDraftFilters({ ...draftFilters, cooking: event.target.value as MenuFilters["cooking"] })}>
+            <option value="">Tous les modes</option>
+            {cookingMethods.map(method => <option key={method}>{method}</option>)}
+          </select>
+        </div>
+        <div className="menu-filter-grid">
+          <div className="menu-filter-field">
+            <label htmlFor="menu-filter-calories">Calories par portion</label>
+            <select id="menu-filter-calories" value={draftFilters.calories} onChange={event => setDraftFilters({ ...draftFilters, calories: event.target.value })}>
+              <option value="">Sans limite</option><option value="500">≤ 500 kcal</option><option value="650">≤ 650 kcal</option>
+            </select>
+          </div>
+          <div className="menu-filter-field">
+            <label htmlFor="menu-filter-time">Durée totale</label>
+            <select id="menu-filter-time" value={draftFilters.time} onChange={event => setDraftFilters({ ...draftFilters, time: event.target.value })}>
+              <option value="">Sans limite</option><option value="25">≤ 25 min</option><option value="40">≤ 40 min</option>
+            </select>
+          </div>
+        </div>
+        <label className="menu-filter-choice">
+          <input type="checkbox" checked={draftFilters.vegetarian} onChange={event => setDraftFilters({ ...draftFilters, vegetarian: event.target.checked })} />Végétarien
+        </label>
+        <div className="menu-filter-actions">
+          <button type="button" className="text-button" onClick={() => setDraftFilters(emptyMenuFilters)}>Réinitialiser</button>
+          <button type="submit" className="button primary" aria-live="polite">Afficher {draftCount} menu{draftCount !== 1 ? "s" : ""}</button>
+        </div>
+      </form>
+    </Modal>}
 
     {releaseOpen && <Modal title="Journal des mises à jour" onClose={() => setReleaseOpen(false)}>
       <div className="release-notes">

@@ -17,7 +17,7 @@ h3{font-size:.92rem}
 svg{flex-shrink:0;vertical-align:middle}
 .top,.nav{background:var(--paper);border-bottom:1px solid var(--border)}
 .top-inner,.nav-inner,.layout{max-width:1320px;margin:auto;padding-inline:24px}
-.top-inner,.nav-inner,.header-controls,.week-controls,.heading,.filters,.filter-fields,.order-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.top-inner,.nav-inner,.header-controls,.week-controls,.heading,.order-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .top-inner{min-height:68px;justify-content:space-between;padding-block:10px}
 .brand{font-size:1.7rem;border:0;background:none;display:flex;align-items:center;gap:10px}
 .brand img{border-radius:12px}
@@ -54,16 +54,10 @@ svg{flex-shrink:0;vertical-align:middle}
 .main-panel{min-width:0}
 .heading{justify-content:space-between;margin-bottom:18px}
 .heading p{color:var(--muted);margin-top:5px}
-.filters{justify-content:space-between;margin-bottom:15px}
-.menu-actions{display:flex;align-items:center;gap:8px;margin-bottom:10px}
-.meal-filter{position:relative}
-.meal-filter summary{list-style:none;cursor:pointer;white-space:nowrap}
-.meal-filter summary::-webkit-details-marker{display:none}
-.meal-filter fieldset{position:absolute;z-index:3;top:calc(100% + 5px);right:0;min-width:175px;margin:0;padding:8px 12px;box-shadow:0 6px 18px #17294429}
-.meal-filter label{display:flex;align-items:center;gap:8px;min-height:38px;white-space:nowrap}
-.filter-fields{gap:8px}
+.menu-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:15px}
+.menu-actions>.button{white-space:nowrap}
 select,input:not([type=checkbox]),textarea{max-width:100%;border:1px solid var(--border);border-radius:8px;background:var(--paper);padding:8px 10px;min-height:40px}
-.veg,.done-check{display:inline-flex;align-items:center;gap:6px;font-size:.88rem}
+.done-check{display:inline-flex;align-items:center;gap:6px;font-size:.88rem}
 input[type=checkbox]{accent-color:var(--accent);width:1.1rem;height:1.1rem}
 .surface{background:var(--paper);border:1px solid var(--border);border-radius:14px}
 .cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px}
@@ -121,6 +115,15 @@ input[type=checkbox]{accent-color:var(--accent);width:1.1rem;height:1.1rem}
 dialog{background:var(--paper);color:var(--ink);border:1px solid var(--border);border-radius:14px;width:min(480px,calc(100% - 24px));max-height:calc(100dvh - 24px);padding:18px;overscroll-behavior:contain}
 dialog::backdrop{background:#192944a0}
 .dialog-heading{display:flex;align-items:center;justify-content:space-between;gap:9px;margin-bottom:13px}
+.menu-filter-form{display:grid;gap:13px}
+.menu-filter-form fieldset{min-width:0;margin:0;padding:0;border:0}
+.menu-filter-form legend,.menu-filter-field label{font-weight:650}
+.menu-filter-form legend{padding:0;margin-bottom:4px}
+.menu-filter-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 12px}
+.menu-filter-field{display:grid;gap:5px}
+.menu-filter-choice{display:flex;align-items:center;gap:8px;min-height:32px}
+.menu-filter-choice input{flex:none;margin:0}
+.menu-filter-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid var(--border);padding-top:12px}
 .dialog-form,.dialog-form label,.recipe-detail{display:grid;gap:10px}
 .dialog-form textarea{resize:vertical}
 .dialog-form pre{max-width:100%;overflow:auto;background:var(--soft);padding:10px;font-size:.78rem}
@@ -144,14 +147,15 @@ dialog::backdrop{background:#192944a0}
 .week-period{display:block;min-width:0;overflow:hidden;text-align:left}
 .week-period :is(strong,span){display:block;overflow:hidden;text-overflow:ellipsis}
 .header-basket{flex-shrink:0;gap:4px;padding-inline:6px}
-.menu-actions>.button,.meal-filter summary{min-height:44px;padding-inline:8px;font-size:.86rem}
+.menu-actions>.button{min-height:44px;padding-inline:8px;font-size:.86rem}
 }
 @media(max-width:440px){
 .header-basket .basket-label{display:none}
 .week-period{font-size:.75rem}
 .week-period span{font-size:.7rem}
+.menu-filter-dialog{width:100%;max-width:none;margin:auto 0 0;border-radius:14px 14px 0 0;padding-bottom:max(18px,env(safe-area-inset-bottom))}
 }
-@media(pointer:coarse){button:not(:disabled),.cart-line .icon-button,.cart-line .text-button{min-height:44px}}
+@media(pointer:coarse){button:not(:disabled),.cart-line .icon-button,.cart-line .text-button,.menu-filter-choice,.menu-filter-form select{min-height:44px}}
 
 .orders-layout{display:grid;grid-template-columns:minmax(278px,.78fr) minmax(0,1.35fr);gap:18px;align-items:start}
 .orders-list{overflow:hidden}
