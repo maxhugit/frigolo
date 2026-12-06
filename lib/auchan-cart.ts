@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { createHash } from "node:crypto";
 import { auchanConfig, auchanSession, searchAuchan } from "./auchan";
 import type { Product } from "./domain";
 
@@ -24,6 +25,7 @@ const cartSchema = z.object({
 type Cart = z.infer<typeof cartSchema>["cart"]["cart"];
 type Offer = NonNullable<Product["auchanOffer"]>;
 type Item = { offer: Offer; quantity: number };
+export type AuchanTransfer = { cartId: string; targets: Item[] };
 
 const key = (productId: string, offerId: string, sellerId: string) => JSON.stringify([productId, offerId, sellerId]);
 const offerKey = (offer: Offer) => key(offer.productId, offer.offerId, offer.sellerId);
@@ -44,27 +46,23 @@ function validOffer(product: Product, offer: Offer | undefined, sellerId: string
     : Boolean(product.auchanShipping) && product.id === "auchan-online-" + offer.offerId.toLowerCase();
 }
 
-export async function transmitAuchan(products: Product[]) {
+function snapshot(cart: Cart) {
+  const lines = cart.items.filter(line => line.desiredQuantity > 0);
+  return {
+    count: lines.length,
+    fingerprint: createHash("sha256").update(JSON.stringify([
+      cart.id, lines.map(line => JSON.stringify([line.id, line.productId, line.offerId, line.desiredQuantity,
+        line.desiredType, line.offering?.context?.deliveryChannel, line.offering?.context?.seller?.id])).sort(),
+    ])).digest("hex"),
+  };
+}
+
+export async function transmitAuchan(products: Product[], confirmation: string | undefined, previous: AuchanTransfer | null,
+  record: (transfer: AuchanTransfer) => void) {
   const config = auchanConfig();
   if (!config) throw Error("Le catalogue Auchan n’est pas configuré.");
   if (!products.length) throw Error("Ajoute au moins un article du catalogue Auchan à cette commande.");
   const cookie = await auchanSession(config);
-  const items = new Map<string, Item>();
-  for (const product of products) {
-    let offer = product.auchanOffer;
-    if (!validOffer(product, offer, config.sellerId) && product.id.startsWith("auchan-")) {
-      const match = await searchAuchan(config, product.name, 1, AbortSignal.timeout(10000));
-      offer = match.products.find(item => item.id === product.id)?.auchanOffer;
-    }
-    if (!validOffer(product, offer, config.sellerId)) {
-      throw Error(`Offre Auchan introuvable pour « ${product.name} ». Sélectionne à nouveau l’article dans le catalogue.`);
-    }
-    const identity = offerKey(offer);
-    const quantity = (items.get(identity)?.quantity ?? 0) + product.units;
-    if (quantity > 99) throw Error(`La quantité demandée pour « ${product.name} » dépasse 99 unités.`);
-    items.set(identity, { offer, quantity });
-  }
-
   const headers = { Cookie: cookie, "X-Requested-With": "XMLHttpRequest", Accept: "application/json" };
   const options = { headers, redirect: "manual", cache: "no-store" } as const;
   const delivery = await fetch(shop + "/recherche?text=lait", {
@@ -85,13 +83,45 @@ export async function transmitAuchan(products: Product[]) {
     return cartSchema.parse(await response.json()).cart.cart;
   }
 
+  const verify = (current: Cart, transfer: AuchanTransfer) => {
+    if (current.id !== transfer.cartId || transfer.targets.some(({ offer, quantity }) =>
+      (findLine(current, offer)?.desiredQuantity ?? 0) < quantity)) {
+      throw Error("Auchan n’a pas confirmé toutes les quantités. Ouvre le panier Auchan pour vérifier et terminer l’ajout.");
+    }
+  };
+  const observed = await cart();
+  if (previous) { verify(observed, previous); return; }
+  const before = snapshot(observed);
+  if (before.count && confirmation !== before.fingerprint) return before;
+
+  const items = new Map<string, Item>();
+  for (const product of products) {
+    let offer = product.auchanOffer;
+    if (!validOffer(product, offer, config.sellerId) && product.id.startsWith("auchan-")) {
+      const match = await searchAuchan(config, product.name, 1, AbortSignal.timeout(10000));
+      offer = match.products.find(item => item.id === product.id)?.auchanOffer;
+    }
+    if (!validOffer(product, offer, config.sellerId)) {
+      throw Error(`Offre Auchan introuvable pour « ${product.name} ». Sélectionne à nouveau l’article dans le catalogue.`);
+    }
+    const identity = offerKey(offer);
+    const quantity = (items.get(identity)?.quantity ?? 0) + product.units;
+    if (quantity > 99) throw Error(`La quantité demandée pour « ${product.name} » dépasse 99 unités.`);
+    items.set(identity, { offer, quantity });
+  }
   const initial = await cart();
-  const updates = [...items.values()].flatMap(({ offer, quantity }) => {
+  const latest = snapshot(initial);
+  if (latest.count && latest.fingerprint !== confirmation) return latest;
+  const targets: Item[] = [];
+  const updates = [...items.values()].map(({ offer, quantity }) => {
     const existing = findLine(initial, offer);
-    if ((existing?.desiredQuantity ?? 0) >= quantity) return [];
-    return [{ ...offer, id: existing?.id, desiredQuantity: quantity, desiredType: "DEFAULT" }];
+    const desiredQuantity = (existing?.desiredQuantity ?? 0) + quantity;
+    if (desiredQuantity > 99) throw Error("Le panier et la liste dépassent ensemble 99 unités pour un article Auchan.");
+    targets.push({ offer, quantity: desiredQuantity });
+    return { ...offer, id: existing?.id, desiredQuantity, desiredType: "DEFAULT" };
   });
-  if (!updates.length) return;
+  const transfer = { cartId: initial.id, targets };
+  record(transfer);
 
   try {
     const response = await fetch(shop + "/cart/update", {
@@ -106,9 +136,5 @@ export async function transmitAuchan(products: Product[]) {
     // A timeout can occur after Auchan has updated the cart. Verify before reporting the outcome.
   }
 
-  const confirmed = await cart();
-  if (confirmed.id !== initial.id || [...items.values()].some(({ offer, quantity }) =>
-    (findLine(confirmed, offer)?.desiredQuantity ?? 0) < quantity)) {
-    throw Error("Auchan n’a pas confirmé toutes les quantités. Vérifie le panier Auchan avant de réessayer.");
-  }
+  verify(await cart(), transfer);
 }

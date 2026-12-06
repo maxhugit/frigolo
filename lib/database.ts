@@ -30,6 +30,9 @@ export function db() {
       CREATE TABLE IF NOT EXISTS favorite_products (
         key TEXT PRIMARY KEY, content TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS auchan_transfers (
+        week TEXT PRIMARY KEY, content TEXT NOT NULL
+      );
     `);
   }
   return database;

@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { db } from "@/lib/database";
 import { basketSchema, emptyBasket, ingredientKey, ingredientsFor, mondaySchema, type Versioned } from "@/lib/domain";
+import { pendingTransfer, transferIsActive } from "@/lib/order-transfer-state";
+import { updateShoppingPlan } from "@/lib/shopping-plan";
 
 export const runtime = "nodejs";
 
@@ -36,9 +38,13 @@ export async function PUT(request: Request) {
     .map(ingredientKey));
   const unchanged = JSON.stringify(previous.basket.meals) === JSON.stringify(basket.meals) &&
     JSON.stringify(previous.basket.products) === JSON.stringify(basket.products);
+  if (!unchanged && (previous.basket.auchanSentAt || transferIsActive(week) || pendingTransfer(week))) {
+    return Response.json({ error: "Cette commande est liée au panier Auchan. Vérifie le transfert et confirme l’achat avant de modifier le panier de la semaine." }, { status: 423 });
+  }
   const next = {
     ...basket,
     ingredientProducts: previous.basket.ingredientProducts.filter(item => kept.has(item.key)),
+    shoppingPlan: unchanged ? previous.basket.shoppingPlan : updateShoppingPlan(previous.basket, basket),
     auchanSentAt: unchanged ? previous.basket.auchanSentAt : undefined,
   };
   const content = JSON.stringify(next);

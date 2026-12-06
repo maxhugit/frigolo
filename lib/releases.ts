@@ -1,5 +1,14 @@
 export const releases = [
   {
+    version: "0.3.0",
+    date: "6 décembre 2026",
+    changes: [
+      "Liste de courses éditable à partir des menus et des produits supplémentaires, avec comparaison des formats Auchan.",
+      "Progression de la commande et actions fixes pendant le défilement, avec liste à cocher en magasin.",
+      "Confirmation avant d’ajouter des articles à un panier Auchan déjà rempli.",
+    ],
+  },
+  {
     version: "0.2.2",
     date: "6 décembre 2026",
     changes: ["Icônes végétarien et léger sur les recettes. Options végétariennes incluses dans les menus hebdomadaires."],

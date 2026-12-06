@@ -1,21 +1,24 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { db } from "@/lib/database";
-import { basketSchema, emptyBasket, ingredientKey, ingredientsFor, mondayInParis, mondaySchema, productSchema, type Order, type Basket } from "@/lib/domain";
-import { AuchanVerificationError } from "@/lib/auchan";
+import { basketSchema, emptyBasket, ingredientKey, ingredientsFor, mondayInParis, mondaySchema, shoppingEditsSchema, type Order, type Basket, type ShoppingLine } from "@/lib/domain";
+import { auchanConfig, AuchanVerificationError, searchAuchan } from "@/lib/auchan";
 import { transmitAuchan } from "@/lib/auchan-cart";
+import { beginTransfer, endTransfer, pendingTransfer, recordTransfer, transferIsActive } from "@/lib/order-transfer-state";
+import { makeShoppingPlan, selectPackage } from "@/lib/shopping-plan";
 
 export const runtime = "nodejs";
 const headers = { "Cache-Control": "no-store" };
-const selection = z.object({ key: z.string().min(1).max(240), product: productSchema.nullable() });
+const lineKey = z.string().min(1).max(240);
 const requestSchema = z.object({
   week: mondaySchema, revision: z.number().int().positive(),
-  action: z.enum(["validate", "purchase", "send", "ingredient"]),
+  action: z.enum(["prepare", "suggest", "edit", "purchase", "send"]),
   channel: z.enum(["auchan", "store"]).optional(),
   totalCents: z.number().int().min(0).max(10_000_000).nullable().optional(),
-  selection: selection.optional(),
+  keys: z.array(lineKey).min(1).max(3).optional(),
+  selection: shoppingEditsSchema.extend({ key: lineKey }).optional(),
+  confirmation: z.string().regex(/^[0-9a-f]{64}$/).optional(),
 });
-let transferring = false;
 
 function error(message: string, status = 400) {
   return Response.json({ error: message }, { status, headers });
@@ -35,17 +38,46 @@ export function GET() {
     const basket = basketSchema.parse(JSON.parse(String(row.content)));
     if (basket.meals.length || basket.products.length) {
       const order: Order = { id: "semaine-" + week, week, meals: basket.meals, products: basket.products,
-        ingredientProducts: eligible(basket), revision: Number(row.revision),
-        validated: basket.validated, auchanSentAt: basket.auchanSentAt };
+        ingredientProducts: eligible(basket), shoppingPlan: basket.shoppingPlan, revision: Number(row.revision),
+        validated: basket.validated, auchanSentAt: basket.auchanSentAt, transferPending: Boolean(pendingTransfer(week)) };
       (week >= today ? active : past).push(order);
     }
     for (const purchase of basket.purchases) past.push({
       id: purchase.id, week, meals: purchase.meals, products: purchase.products, ingredientProducts: purchase.ingredientProducts,
-      purchase: { date: purchase.date, channel: purchase.channel, totalCents: purchase.totalCents },
+      shoppingPlan: purchase.shoppingPlan, purchase: { date: purchase.date, channel: purchase.channel, totalCents: purchase.totalCents },
     });
   }
   past.sort((a, b) => (b.purchase?.date ?? b.week).localeCompare(a.purchase?.date ?? a.week) || b.id.localeCompare(a.id));
   return Response.json({ orders: [...active, ...past.slice(0, 7)] }, { headers });
+}
+
+function write(week: string, revision: number, next: Basket, clearTransfer = false) {
+  const content = JSON.stringify(next);
+  if (content.length > 130000 || !basketSchema.safeParse(next).success) return error("Cette commande contient trop d’articles.");
+  const database = db();
+  database.exec("BEGIN IMMEDIATE");
+  try {
+    const updated = database.prepare("UPDATE baskets SET revision = revision + 1, content = ? WHERE week = ? AND revision = ?")
+      .run(content, week, revision);
+    if (!updated.changes) {
+      database.exec("ROLLBACK");
+      return error("La commande a changé. Elle va être actualisée.", 409);
+    }
+    if (clearTransfer) database.prepare("DELETE FROM auchan_transfers WHERE week = ?").run(week);
+    database.exec("COMMIT");
+  } catch (reason) {
+    database.exec("ROLLBACK");
+    throw reason;
+  }
+  return Response.json({ week, basket: next, revision: revision + 1 }, { headers });
+}
+
+function locked(basket: Basket, week: string) {
+  return basket.auchanSentAt || transferIsActive(week) || pendingTransfer(week);
+}
+
+function activeLines(plan: ShoppingLine[]) {
+  return plan.filter(line => !line.skipped);
 }
 
 export async function POST(request: Request) {
@@ -58,43 +90,69 @@ export async function POST(request: Request) {
   try { input = JSON.parse(raw); } catch { return error("Requête invalide."); }
   const parsed = requestSchema.safeParse(input);
   if (!parsed.success) return error("Commande invalide.");
-  const { week, revision, action, channel, totalCents, selection } = parsed.data;
+  const { week, revision, action, channel, totalCents, selection, keys, confirmation } = parsed.data;
   const row = db().prepare("SELECT content, revision FROM baskets WHERE week = ?").get(week);
   if (!row || Number(row.revision) !== revision) return error("La commande a changé. Elle va être actualisée.", 409);
   const basket = basketSchema.parse(JSON.parse(String(row.content)));
   if (!basket.meals.length && !basket.products.length) return error("Cette commande est vide.");
-  let next: Basket;
-  if (action === "validate") {
-    next = { ...basket, validated: true };
-  } else if (action === "ingredient") {
-    if (!selection || !ingredientsFor(basket.meals).some(ingredient => ingredientKey(ingredient) === selection.key) ||
-      selection.product && !selection.product.auchanOffer) return error("Ingrédient ou article invalide.");
-    const ingredientProducts = eligible(basket).filter(item => item.key !== selection.key);
-    if (selection.product) ingredientProducts.push({ key: selection.key, product: selection.product });
-    next = { ...basket, ingredientProducts, validated: false, auchanSentAt: undefined };
-  } else if (action === "purchase") {
-    if (!channel || transferring) return error("L’envoi est en cours ou le lieu de l’achat manque.", 409);
-    if (basket.purchases.length >= 30) return error("Cette semaine contient déjà 30 achats confirmés.");
-    const purchase = { id: randomUUID(), date: new Date().toISOString(), channel, totalCents,
-      meals: basket.meals.map(meal => ({ ...meal, done: false })), products: basket.products, ingredientProducts: eligible(basket) };
-    next = { ...emptyBasket(), purchases: [...basket.purchases, purchase] };
-  } else {
-    if (!basket.validated) return error("Valide d’abord la commande.");
-    if (transferring) return error("Un envoi vers Auchan est déjà en cours.", 409);
-    transferring = true;
-    try {
-      await transmitAuchan([...basket.products, ...eligible(basket).map(item => item.product)]);
-    } catch (reason) {
-      if (reason instanceof AuchanVerificationError) return Response.json(reason.verification, { status: 409, headers });
-      return error(reason instanceof Error && !(reason instanceof z.ZodError) && reason.message
-        ? reason.message : "Auchan n’a pas confirmé la transmission.", 503);
-    } finally { transferring = false; }
-    next = { ...basket, auchanSentAt: new Date().toISOString() };
+  if (action !== "send" && action !== "purchase" && locked(basket, week)) {
+    return error("Vérifie le panier Auchan avant de modifier cette commande.", 409);
   }
-  const content = JSON.stringify(next);
-  if (content.length > 130000 || !basketSchema.safeParse(next).success) return error("Cette commande contient trop d’articles.");
-  const write = db().prepare("UPDATE baskets SET revision = revision + 1, content = ? WHERE week = ? AND revision = ?")
-    .run(content, week, revision);
-  if (!write.changes) return error("La commande a été modifiée pendant l’opération. Vérifie les articles avant de réessayer.", 409);
-  return Response.json({ week, basket: next, revision: revision + 1 }, { headers });
+  try {
+    if (action === "prepare") {
+      return write(week, revision, { ...basket, validated: true, shoppingPlan: basket.shoppingPlan ?? makeShoppingPlan(basket) });
+    }
+    if (action === "purchase") {
+      if (!channel || transferIsActive(week)) return error("L’envoi est en cours ou le lieu de l’achat manque.", 409);
+      if (basket.purchases.length >= 30) return error("Cette semaine contient déjà 30 achats confirmés.");
+      if (channel === "auchan" && !basket.auchanSentAt && !pendingTransfer(week)) return error("Transfère d’abord la liste vers Auchan.");
+      if (!basket.shoppingPlan && !basket.auchanSentAt) return error("Prépare d’abord la liste de courses.");
+      const list = basket.shoppingPlan ? activeLines(basket.shoppingPlan) : null;
+      const purchase = { id: randomUUID(), date: new Date().toISOString(), channel, totalCents,
+        meals: basket.meals.map(meal => ({ ...meal, done: false })),
+        products: list ? list.flatMap(line => !line.need && line.product ? [line.product] : []) : basket.products,
+        ingredientProducts: list ? list.flatMap(line => line.need && line.product ? [{ key: line.key, product: line.product }] : []) : eligible(basket),
+        shoppingPlan: list ?? undefined };
+      return write(week, revision, { ...emptyBasket(), purchases: [...basket.purchases, purchase] }, true);
+    }
+    const plan = basket.shoppingPlan;
+    if (!plan) return error("Prépare d’abord la liste de courses.");
+    if (action === "edit") {
+      const line = plan.find(item => item.key === selection?.key);
+      if (!selection || !line || (selection.stock ?? 0) > (line.need?.quantity ?? 0) ||
+          selection.product && !selection.product.auchanOffer && selection.product.id !== line.product?.id ||
+          !line.need && !selection.product && !selection.skipped) return error("Article ou quantité invalide.");
+      const { key: _, ...changes } = selection;
+      return write(week, revision, { ...basket, shoppingPlan: plan.map(item => item === line ? { ...item, ...changes, saving: undefined } : item) });
+    }
+    if (action === "suggest") {
+      const config = auchanConfig();
+      if (!config || !keys) return error("Le catalogue Auchan n’est pas configuré ou la sélection est vide.");
+      const lines = plan.filter(line => keys.includes(line.key) && line.need && !line.product && !line.skipped);
+      const results = await Promise.all(lines.map(async line => {
+        const { products } = await searchAuchan(config, line.label.slice(0, 100), 1, request.signal, "relevance");
+        return [line.key, selectPackage(line, products)] as const;
+      }));
+      if (locked(basket, week)) return error("La commande est en cours de transfert.", 409);
+      const suggested = new Map(results);
+      return write(week, revision, { ...basket, shoppingPlan: plan.map(line =>
+        ({ ...line, ...suggested.get(line.key) })) });
+    }
+    if (basket.auchanSentAt) return error("Cette liste a déjà été transférée. Ouvre le panier Auchan pour la vérifier.", 409);
+    const lines = activeLines(plan);
+    if (!lines.length || lines.some(line => !line.product || !line.product.id.startsWith("auchan-"))) {
+      return error("Associe les lignes restantes à un produit Auchan ou retire-les de la liste à acheter.");
+    }
+    if (!beginTransfer(week)) return error("Un envoi vers Auchan est déjà en cours.", 409);
+    try {
+      const guard = await transmitAuchan(lines.flatMap(line => line.product ? [line.product] : []), confirmation, pendingTransfer(week),
+        transfer => recordTransfer(week, revision, transfer));
+      if (guard) return Response.json({ status: "auchan_cart_not_empty", ...guard }, { status: 409, headers });
+      return write(week, revision, { ...basket, auchanSentAt: new Date().toISOString() }, true);
+    } finally { endTransfer(); }
+  } catch (reason) {
+    if (reason instanceof AuchanVerificationError) return Response.json(reason.verification, { status: 409, headers });
+    return error(reason instanceof Error && !(reason instanceof z.ZodError) && reason.message
+      ? reason.message : "Frigolo n’a pas pu terminer cette opération.", 503);
+  }
 }

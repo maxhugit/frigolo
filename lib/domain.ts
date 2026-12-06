@@ -77,12 +77,25 @@ export const mealSchema = z.object({
 const ingredientProductsSchema = z.array(z.object({
   key: z.string().min(1).max(240), product: productSchema,
 })).max(400);
+export const shoppingEditsSchema = z.object({
+  product: productSchema.nullable(),
+  stock: z.number().min(0).optional(),
+  skipped: z.boolean(),
+});
+export const shoppingPlanSchema = z.array(shoppingEditsSchema.extend({
+  key: z.string().min(1).max(240),
+  label: z.string().min(1).max(100),
+  saving: z.number().int().positive().optional(),
+  need: z.object({ quantity: z.number().positive(), unit: z.enum(["g", "ml", "pièce"]) }).optional(),
+})).max(480);
+export type ShoppingLine = z.infer<typeof shoppingPlanSchema>[number];
 const purchaseSchema = z.object({
   id: z.uuid(),
   date: z.iso.datetime(),
   meals: z.array(mealSchema.extend({ done: z.boolean() })).max(60),
   products: z.array(productSchema).max(80),
   ingredientProducts: ingredientProductsSchema.default([]),
+  shoppingPlan: shoppingPlanSchema.optional(),
   channel: z.enum(["auchan", "store"]).optional(),
   totalCents: z.number().int().min(0).max(10_000_000).nullable().optional(),
 });
@@ -92,6 +105,7 @@ export const basketSchema = z.object({
   validated: z.boolean(),
   purchases: z.array(purchaseSchema).max(30).default([]),
   ingredientProducts: ingredientProductsSchema.default([]),
+  shoppingPlan: shoppingPlanSchema.optional(),
   auchanSentAt: z.iso.datetime().optional(),
 });
 export type Basket = z.infer<typeof basketSchema>;
@@ -108,10 +122,12 @@ export type Order = {
   meals: Meal[];
   products: Product[];
   ingredientProducts: Basket["ingredientProducts"];
+  shoppingPlan?: ShoppingLine[];
   purchase?: { date: string; channel?: "auchan" | "store"; totalCents?: number | null };
   revision?: number;
   validated?: boolean;
   auchanSentAt?: string;
+  transferPending?: boolean;
 };
 
 export function productKey(product: Pick<Product, "name" | "format">) {
