@@ -16,7 +16,7 @@ svg{flex-shrink:0;vertical-align:middle}
 .top-inner,.nav-inner,.header-controls,.week-controls,.heading,.filters,.filter-fields,.chips,.order-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .top-inner{min-height:68px;justify-content:space-between;padding-block:10px}
 .brand{font-size:1.7rem;border:0;background:none;display:flex;align-items:center;gap:10px}
-.brand span{display:grid;place-items:center;width:39px;height:39px;border-radius:12px;background:var(--accent);color:white}
+.brand img{border-radius:12px}
 .week-controls{gap:4px}
 .week-display{display:flex;align-items:center;gap:6px;justify-content:center;min-height:44px;min-width:112px;border:0;border-radius:8px;background:transparent;padding:3px 4px;color:var(--ink)}
 .week-display:disabled{opacity:1}

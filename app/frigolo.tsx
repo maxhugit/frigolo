@@ -433,7 +433,7 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
 
   return <div className="app">
     <header className="top"><div className="top-inner">
-      <button className="brand" onClick={() => navigate("Menus")}><span><Utensils size={21} /></span>Frigolo</button>
+      <button className="brand" onClick={() => navigate("Menus")}><Image src="/icon-192.png?v=2" width={39} height={39} alt="" unoptimized />Frigolo</button>
       <div className="header-controls">
         <div className="week-controls">
           <button className="icon-button" disabled={pending || week <= currentWeek} aria-label="Semaine précédente" onClick={() => changeWeek(shiftWeek(week, -7))}><ChevronLeft size={17} /></button>
