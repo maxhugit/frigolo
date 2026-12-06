@@ -6,6 +6,7 @@ import { load } from "cheerio";
 import type { ProductListing } from "./catalogue";
 
 const origin = "https://www.auchan.fr";
+export const maxAuchanPage = 1000;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const runFile = promisify(execFile);
 
@@ -30,7 +31,7 @@ function productImage(source?: string) {
   } catch {}
 }
 
-export function parseAuchanProducts(html: string, sellerId: string): ProductListing[] {
+export function parseAuchanPage(html: string, sellerId: string) {
   const $ = load(html);
   const products = new Map<string, ProductListing>();
   $("article.product-thumbnail").each((_, card) => {
@@ -52,7 +53,10 @@ export function parseAuchanProducts(html: string, sellerId: string): ProductList
       image: productImage(article.find(".product-thumbnail__picture img[data-src]").first().attr("data-src")),
     });
   });
-  return [...products.values()].slice(0, 60);
+  return {
+    products: [...products.values()],
+    hasNextPage: $('nav.pagination-main__container[data-last-page="false"]').length > 0,
+  };
 }
 
 async function cookieFrom(path: string | undefined) {
@@ -71,9 +75,9 @@ let confirmed: { cookie: string; until: number } | undefined;
 let renewal: Promise<string> | undefined;
 let nextRenewal = 0;
 
-async function get(url: URL, cookie: string, accept: string) {
+async function get(url: URL, cookie: string, accept: string, signal = AbortSignal.timeout(8000)) {
   return fetch(url, { headers: { Cookie: cookie, Accept: accept, "X-Requested-With": "XMLHttpRequest" },
-    redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(8000) });
+    redirect: "manual", cache: "no-store", signal });
 }
 
 async function authenticated(cookie: string) {
@@ -104,15 +108,30 @@ async function renew(config: Config) {
   return renewal;
 }
 
-export async function searchAuchan(config: Config, keyword: string) {
+export async function searchAuchan(config: Config, keyword: string, firstPage: number, signal: AbortSignal) {
   const saved = await cookieFrom(join(config.sessionDir, "session.cookie")) ?? await cookieFrom(config.seedFile);
   const cookie = saved && await authenticated(saved) ? saved : await renew(config);
   const url = new URL("/recherche", origin);
   url.searchParams.set("text", keyword);
-  const response = await get(url, cookie, "text/html");
-  if (!response.ok || !response.headers.get("content-type")?.includes("text/html")) {
-    await response.body?.cancel();
-    throw Error("Recherche Auchan indisponible.");
+  const searchSignal = AbortSignal.any([signal, AbortSignal.timeout(9000)]);
+  const products = new Map<string, ProductListing>();
+  const lastPage = Math.min(firstPage + 3, maxAuchanPage);
+  for (let page = firstPage; page <= lastPage; page++) {
+    if (page > 1) url.searchParams.set("page", String(page));
+    try {
+      const response = await get(url, cookie, "text/html", searchSignal);
+      if (!response.ok || !response.headers.get("content-type")?.includes("text/html")) {
+        await response.body?.cancel();
+        throw Error("Recherche Auchan indisponible.");
+      }
+      const result = parseAuchanPage(await response.text(), config.sellerId);
+      for (const product of result.products) products.set(product.id, product);
+      if (!result.hasNextPage || page === maxAuchanPage) return { products: [...products.values()], nextPage: null };
+      if (products.size >= 24) return { products: [...products.values()], nextPage: page + 1 };
+    } catch (error) {
+      if (page === firstPage) throw error;
+      return { products: [...products.values()], nextPage: page };
+    }
   }
-  return parseAuchanProducts(await response.text(), config.sellerId);
+  return { products: [...products.values()], nextPage: lastPage + 1 };
 }

@@ -79,6 +79,7 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
   const [vegetarian, setVegetarian] = useState(false);
   const [search, setSearch] = useState("");
   const [catalogue, setCatalogue] = useState<CatalogueResult | null>(null);
+  const [cataloguePage, setCataloguePage] = useState(1);
   const [catalogueBusy, setCatalogueBusy] = useState(false);
   const [catalogueError, setCatalogueError] = useState("");
   const [catalogueRetry, setCatalogueRetry] = useState(0);
@@ -193,7 +194,8 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
     setCatalogueBusy(true); setCatalogueError("");
     const timer = setTimeout(async () => {
       try {
-        const response = await fetch(`/api/catalogue?q=${encodeURIComponent(search.trim())}`, {
+        const params = new URLSearchParams({ q: search.trim(), page: String(cataloguePage) });
+        const response = await fetch(`/api/catalogue?${params}`, {
           cache: "no-store", signal: controller.signal, redirect: "manual",
         });
         if (requiresLogin(response)) {
@@ -207,7 +209,13 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
           return;
         }
         const result = await response.json() as CatalogueResult;
-        if (!controller.signal.aborted) setCatalogue(result);
+        if (!controller.signal.aborted) {
+          setCatalogue(previous => {
+            if (cataloguePage === 1 || previous?.source !== "auchan" || result.source !== "auchan") return result;
+            const products = new Map([...previous.products, ...result.products].map(product => [product.id, product]));
+            return { ...result, products: [...products.values()] };
+          });
+        }
       } catch {
         if (!controller.signal.aborted) setCatalogueError("Le catalogue est indisponible.");
       } finally {
@@ -215,7 +223,7 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
       }
     }, search.trim() ? 350 : 0);
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [page, search, catalogueRetry]);
+  }, [page, search, cataloguePage, catalogueRetry]);
 
   const preparingWeek = week === currentWeek || week === shiftWeek(currentWeek, 7);
   useEffect(() => {
@@ -270,6 +278,7 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
   const demo = catalogue?.source === "demo";
   const liveCatalogue = catalogue && catalogue.source !== "demo" ? catalogue : null;
   const liveSearch = liveCatalogue && query.length > 0;
+  const nextCataloguePage = catalogue?.source === "auchan" ? catalogue.nextPage : null;
   const savedProducts = [...(shopping?.purchased ?? []), ...(shopping?.favorites ?? []), ...basket.products]
     .map(product => demo ? product : { ...product, cents: null });
   const localProducts = [...new Map<string, ProductListing>([
@@ -278,11 +287,15 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
     const label = productSearchText(`${product.name} ${product.format}`);
     return query.every(word => label.includes(word));
   });
-  const products = (liveSearch ? catalogueBusy || catalogueError ? [] : [...liveCatalogue.products] : localProducts)
+  const products = (liveSearch ? cataloguePage === 1 && (catalogueBusy || catalogueError) ? [] : [...liveCatalogue.products] : localProducts)
     .sort((a, b) => Number(Boolean(favoriteFor(b))) - Number(Boolean(favoriteFor(a))) ||
       Number(Boolean(wasPurchased(b))) - Number(Boolean(wasPurchased(a))));
 
-  function navigate(next: PageName) { setPage(next); setMobileCart(false); }
+  function navigate(next: PageName) {
+    if (next === "Produits" && page !== next) setCataloguePage(1);
+    setPage(next);
+    setMobileCart(false);
+  }
   function reconnect() {
     if (selected) {
       try { sessionStorage.setItem(mealDraftKey, JSON.stringify({ week, meal: selected })); }
@@ -515,7 +528,7 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
             {liveCatalogue && <p>{liveCatalogue.store} · {liveCatalogue.service === "LAD" ? "Livraison" : "Drive"}</p>}
           </div>
           <button className="button" disabled={busy} onClick={() => { setFormError(""); setDialog("product"); }}><Plus size={17} /> Saisir un produit</button></div>
-          <label className="search"><Search size={20} /><span className="sr-only">Rechercher un produit</span><input type="search" maxLength={100} value={search} onChange={event => setSearch(event.target.value)} placeholder="Lait, pommes, lessive…" /></label>
+          <label className="search"><Search size={20} /><span className="sr-only">Rechercher un produit</span><input type="search" maxLength={100} value={search} onChange={event => { setCataloguePage(1); setSearch(event.target.value); }} placeholder="Lait, pommes, lessive…" /></label>
           {catalogueError && <p className="feedback error" role="alert">{catalogueError}
             <button type="button" className="text-button" onClick={() => setCatalogueRetry(value => value + 1)}>Réessayer</button>
           </p>}
@@ -540,9 +553,13 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
               </article>;
             })}
           </div>
+          {nextCataloguePage && !catalogueBusy && !catalogueError &&
+            <button type="button" className="button" onClick={() => setCataloguePage(nextCataloguePage)}>Charger plus de produits</button>}
           {!products.length && !catalogueBusy && !catalogueError && <p className="empty">
             {liveCatalogue && search.trim().length < 2
-              ? "Saisis au moins deux caractères pour chercher dans le catalogue." : "Aucun produit ne correspond à cette recherche."}
+              ? "Saisis au moins deux caractères pour chercher dans le catalogue."
+              : catalogue?.source === "auchan" ? `Aucun produit disponible en livraison depuis ${catalogue.store} dans les résultats consultés.`
+              : "Aucun produit ne correspond à cette recherche."}
           </p>}
         </>}
 

@@ -1,4 +1,5 @@
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
@@ -25,6 +26,17 @@ async function save(name, value) {
   } finally { await rm(temporary, { force: true }); }
 }
 
+async function readCredentials() {
+  const file = await open(credentialsFile, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    const stat = await file.stat();
+    if (!stat.isFile() || stat.uid !== process.geteuid() || (stat.mode & 0o077) || stat.size > 16384) throw Error();
+    const { email, password } = JSON.parse(await file.readFile("utf8"));
+    if (typeof email !== "string" || !email || typeof password !== "string" || !password) throw Error();
+    return { email, password };
+  } finally { await file.close(); }
+}
+
 async function login() {
   if (!directory || !sellerId) throw Error();
   await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -46,9 +58,7 @@ async function login() {
     page.setDefaultTimeout(5000);
     await page.goto(accountPage, { waitUntil: "domcontentloaded", timeout: 10000 });
     if (new URL(page.url()).origin === account) {
-      const credentials = JSON.parse(await readFile(credentialsFile, "utf8"));
-      if (typeof credentials.email !== "string" || !credentials.email ||
-          typeof credentials.password !== "string" || !credentials.password) throw Error();
+      const credentials = await readCredentials();
       const form = page.locator("form#kc-form-login");
       const action = new URL(await form.getAttribute("action") ?? "", page.url());
       if (action.origin !== account || !action.pathname.startsWith("/auth/realms/auchan.fr/login-actions/") ||
