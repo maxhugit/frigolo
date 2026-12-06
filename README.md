@@ -51,6 +51,8 @@ Dans **Menus**, clique sur **Générer des menus**. Frigolo envoie tes filtres e
 
 ### Mises à jour de Codex CLI
 
-La dépendance est verrouillée dans `codex-cli/package-lock.json`. Dependabot vérifie chaque jour les nouvelles versions et ouvre une pull request. Le workflow **Vérifier et publier l’image** reconstruit Frigolo, vérifie la version et les options Codex utilisées, puis teste le démarrage de l’application. Après fusion sur `main`, il publie l’image vérifiée dans GHCR avec les tags `latest` et `sha-<commit>`.
+La dépendance est verrouillée dans `codex-cli/package-lock.json`. Dependabot vérifie chaque jour les nouvelles versions et ouvre une pull request. Le workflow **Vérifier et publier l’image** reconstruit Frigolo, vérifie la version et les options Codex utilisées, puis teste le démarrage de l’application. Après fusion sur `main`, l’image vérifiée reste téléchargeable pendant 30 jours dans les artefacts du workflow.
+
+Pour l’installer sur Unraid, importe l’archive avec `docker load -i frigolo-<commit-court>.tar.gz`, puis utilise l’image `local/frigolo:<commit-court>` dans le fichier Compose et relance le service Frigolo.
 
 Les pull requests sont à fusionner après validation. Le conteneur Unraid peut être mis à jour en choisissant une image vérifiée tout en gardant ses deux volumes de données et de connexion.
