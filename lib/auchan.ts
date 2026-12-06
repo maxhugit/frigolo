@@ -51,15 +51,28 @@ export function parseAuchanPage(html: string, sellerId: string) {
     if (online && (!offerId || !uuid.test(offerId) || /indisponible|non livr/i.test(delivery))) return;
     const seller = article.find(".product-thumbnail__marketplace-label-link, .product-thumbnail__seller-label .bolder")
       .first().text().replace(/\s+/g, " ").trim();
-    const price = article.find(".product-price").first().text().replace(/\s/g, "").match(/^(\d+)[,.](\d{2})€/);
-    const cents = price ? Number(price[1]) * 100 + Number(price[2]) : null;
+    const price = article.find(".product-thumbnail__price").first();
+    const displayedPrice = price.find(".product-price").first().text().replace(/\s/g, "").match(/^(\d+)[,.](\d{2})€/);
+    const amount = price.find('meta[itemprop="price"]').attr("content");
+    const currency = price.find('meta[itemprop="priceCurrency"]').attr("content");
+    const cents = displayedPrice ? Number(displayedPrice[1]) * 100 + Number(displayedPrice[2])
+      : currency === "EUR" && amount && /^\d+(?:\.\d{1,2})?$/.test(amount) ? Math.round(Number(amount) * 100) : null;
     const format = article.find(".product-attribute").first().text().replace(/\s+/g, " ").trim();
     const unitPrice = article.find(".product-thumbnail__price").text().match(/\d+[,.]\d{2}\s*€\s*\/\s*(?:kg|l)\b/i)?.[0];
+    const picture = article.find(".product-thumbnail__picture").first();
+    const imageElement = picture.find("img").first();
+    const responsiveImage = picture.find("source").first();
+    const image = [
+      picture.find('meta[itemprop="image"]').attr("content"),
+      imageElement.attr("data-src"), imageElement.attr("src"),
+      ...[imageElement, responsiveImage].flatMap(element => ["data-srcset", "srcset"]
+        .map(attribute => element.attr(attribute)?.trim().split(/[\s,]/, 1)[0])),
+    ].map(productImage).find(Boolean);
     const id = online && offerId ? "auchan-online-" + offerId.toLowerCase() : "auchan-" + productId.toLowerCase();
     products.set(id, { id, name: name.slice(0, 100), format: (format || "Format non renseigné").slice(0, 60), units: 1,
       cents: cents != null && cents <= 100_000 ? cents : null,
       unitPrice: unitPrice?.replace(/\s+/g, " "),
-      image: productImage(article.find(".product-thumbnail__picture img[data-src]").first().attr("data-src")),
+      image,
       ...(online ? { auchanShipping: { seller: seller.slice(0, 100) || undefined, delivery: delivery.slice(0, 100) || undefined } } : {}),
     });
   });

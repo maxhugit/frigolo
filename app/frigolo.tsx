@@ -78,6 +78,8 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
   const [time, setTime] = useState("");
   const [vegetarian, setVegetarian] = useState(false);
   const [search, setSearch] = useState("");
+  const searchTerm = search.trim();
+  const hasSearch = searchTerm.length >= 2;
   const [catalogue, setCatalogue] = useState<CatalogueResult | null>(null);
   const [cataloguePage, setCataloguePage] = useState(1);
   const [catalogueBusy, setCatalogueBusy] = useState(false);
@@ -192,12 +194,12 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
   }, [page, shoppingRetry]);
 
   useEffect(() => {
-    if (page !== "Produits") return;
+    if (page !== "Produits" || !hasSearch) return;
     const controller = new AbortController();
     setCatalogueBusy(true); setCatalogueError("");
     const timer = setTimeout(async () => {
       try {
-        const params = new URLSearchParams({ q: search.trim(), page: String(cataloguePage) });
+        const params = new URLSearchParams({ q: searchTerm, page: String(cataloguePage) });
         const response = await fetch(`/api/catalogue?${params}`, {
           cache: "no-store", signal: controller.signal, redirect: "manual",
         });
@@ -234,9 +236,9 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
       } finally {
         if (!controller.signal.aborted) setCatalogueBusy(false);
       }
-    }, search.trim() ? 350 : 0);
+    }, 350);
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [page, search, cataloguePage, catalogueRetry]);
+  }, [page, hasSearch, searchTerm, cataloguePage, catalogueRetry]);
 
   const preparingWeek = week === currentWeek || week === shiftWeek(currentWeek, 7);
   useEffect(() => {
@@ -287,24 +289,28 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
     (!calories || recipe.calories !== null && recipe.calories <= Number(calories)) &&
     (!time || recipe.minutes <= Number(time)) && (!vegetarian || recipe.vegetarian)
   );
-  const query = productSearchText(search.trim()).split(/\s+/).filter(Boolean);
+  const query = productSearchText(searchTerm).split(/\s+/).filter(Boolean);
   const favoriteFor = (product: Product) => shopping?.favorites.find(item => sameProduct(item, product));
   const wasPurchased = (product: Product) => shopping?.purchased.some(item => sameProduct(item, product));
   const demo = catalogue?.source === "demo";
   const liveCatalogue = catalogue && catalogue.source !== "demo" ? catalogue : null;
-  const liveSearch = liveCatalogue && query.length > 0;
   const nextCataloguePage = catalogue?.source === "auchan" ? catalogue.nextPage : null;
-  const savedProducts = [...(shopping?.purchased ?? []), ...(shopping?.favorites ?? []), ...basket.products]
-    .map(product => demo ? product : { ...product, cents: null });
-  const localProducts = [...new Map<string, ProductListing>([
-    ...savedProducts, ...(demo ? sampleProducts.map(product => ({ ...product, units: 1 })) : []),
-  ].map(item => [productIdentity(item), item] as const)).values()].filter(product => {
+  const demoProducts = demo ? sampleProducts.filter(product => {
     const label = productSearchText(`${product.name} ${product.format}`);
     return query.every(word => label.includes(word));
-  });
-  const products = (liveSearch ? cataloguePage === 1 && (catalogueBusy || catalogueError) ? [] : [...liveCatalogue.products] : localProducts)
-    .sort((a, b) => Number(Boolean(favoriteFor(b))) - Number(Boolean(favoriteFor(a))) ||
-      Number(Boolean(wasPurchased(b))) - Number(Boolean(wasPurchased(a))));
+  }).map(product => ({ ...product, units: 1 })) : [];
+  const products: ProductListing[] = hasSearch ? [...(liveCatalogue?.products ?? demoProducts)] : [];
+  products.sort((a, b) => Number(Boolean(favoriteFor(b))) - Number(Boolean(favoriteFor(a))) ||
+    Number(Boolean(wasPurchased(b))) - Number(Boolean(wasPurchased(a))));
+
+  function changeSearch(value: string) {
+    setSearch(value);
+    if (value.trim() === searchTerm) return;
+    setCatalogue(null);
+    setCataloguePage(1);
+    setCatalogueError("");
+    setCatalogueBusy(value.trim().length >= 2);
+  }
 
   function navigate(next: PageName) {
     if (next === "Produits" && page !== next) setCataloguePage(1);
@@ -571,13 +577,13 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
         </>}
 
         {page === "Produits" && <>
-          <label className="search"><Search size={20} /><span className="sr-only">Rechercher un produit</span><input type="search" maxLength={100} value={search} onChange={event => { setCataloguePage(1); setSearch(event.target.value); }} placeholder="Lait, pommes, lessive…" /></label>
-          {verification && !showVerification && <button type="button" className="button" onClick={() => setShowVerification(true)}>Saisir le code Auchan</button>}
+          <label className="search"><Search size={20} /><span className="sr-only">Rechercher un produit</span><input type="search" maxLength={100} value={search} onChange={event => changeSearch(event.target.value)} placeholder="Lait, pommes, lessive…" /></label>
+          {hasSearch && verification && !showVerification && <button type="button" className="button" onClick={() => setShowVerification(true)}>Saisir le code Auchan</button>}
           {demo && <p className="muted small">Catalogue de démonstration</p>}
           {catalogueError && <p className="feedback error" role="alert">{catalogueError}
             <button type="button" className="text-button" onClick={() => setCatalogueRetry(value => value + 1)}>Réessayer</button>
           </p>}
-          <p className="muted small results" aria-live="polite">{catalogueBusy && !demo ? "Recherche en cours…" : `${products.length} produit${products.length !== 1 ? "s" : ""}`}</p>
+          {hasSearch && !catalogueError && <p className="muted small results" aria-live="polite">{catalogueBusy ? "Recherche en cours…" : `${products.length} produit${products.length !== 1 ? "s" : ""}`}</p>}
           <div className="cards">
             {products.map(product => {
               const isFavorite = Boolean(favoriteFor(product));
@@ -602,10 +608,10 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
               </article>;
             })}
           </div>
-          {nextCataloguePage && !catalogueBusy && !catalogueError &&
+          {hasSearch && nextCataloguePage && !catalogueBusy && !catalogueError &&
             <button type="button" className="button" onClick={() => setCataloguePage(nextCataloguePage)}>Charger plus de produits</button>}
           {!products.length && !catalogueBusy && !catalogueError && <p className="empty">
-            {liveCatalogue && search.trim().length < 2
+            {!hasSearch
               ? "Saisis au moins deux caractères pour chercher dans le catalogue."
               : catalogue?.source === "auchan" ? "Aucun produit livrable dans les résultats consultés."
               : "Aucun produit ne correspond à cette recherche."}
