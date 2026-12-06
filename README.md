@@ -37,7 +37,7 @@ Le fichier Compose écoute sur localhost par défaut. Pour servir la PWA via un 
 
 ### Catalogue Auchan
 
-Configure `AUCHAN_SELLER_ID` avec l’identifiant du vendeur Auchan pour la livraison. Pour Auchan Épagny, utilise `bd3a8704-718d-4b8d-b4c7-62aa205a479f`. Frigolo affiche les offres de ce vendeur en livraison avec leurs images, prix et conditionnements. Il classe les favoris correspondants avant les produits déjà achetés. Quand Auchan est configuré, la recherche utilise son catalogue.
+Configure `AUCHAN_SELLER_ID` avec l’identifiant du vendeur Auchan pour la livraison. Pour Auchan Épagny, utilise `bd3a8704-718d-4b8d-b4c7-62aa205a479f`. Frigolo affiche les offres de livraison de ce vendeur et les articles expédiés séparément. Pour les expéditions, il indique le délai et le vendeur quand Auchan les fournit. Il classe les favoris correspondants avant les produits déjà achetés. Quand Auchan est configuré, la recherche utilise son catalogue.
 
 Le volume privé `frigolo-auchan` conserve le profil de connexion et le cookie. Crée un fichier `credentials.json` dans ce volume, avec les champs JSON `email` et `password`. Donne-lui le mode `0600` et l’utilisateur du conteneur comme propriétaire. `AUCHAN_CREDENTIALS_FILE` désigne ce fichier et `AUCHAN_SESSION_DIR` désigne le volume. Les identifiants restent sur Unraid.
 

@@ -55,7 +55,7 @@ function BasketPanel({ basket, week, pending, edit, remove, adjust, navigate }: 
     })}
     <section className="cart-group"><h3>Produits ajoutés</h3>
       {basket.products.map(product => <div className="cart-line" key={product.id}>
-        <div><p>{product.units} × {product.name}</p><span className="muted small">{product.format}</span></div>
+        <div><p>{product.units} × {product.name}</p><span className="muted small">{product.format}{product.auchanShipping && " · Expédition séparée"}</span></div>
         <button className="icon-button" disabled={pending} aria-label={`Retirer une unité de ${product.name}, ${product.format}`} onClick={() => adjust(product.id, -1)}><X size={16} /></button>
       </div>)}
       <button className="text-button" onClick={() => navigate("Produits")}>Chercher des produits <ArrowRight size={14} /></button>
@@ -259,11 +259,13 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
   const count = basket.meals.length + basket.products.reduce((total, item) => total + item.units, 0);
   const ingredients = ingredientsFor(basket.meals);
   const toCook = basket.purchases.flatMap(purchase => purchase.meals.filter(meal => !meal.done).map(meal => ({ purchase, meal })));
-  const productTotal = (prefix: string) => basket.products.filter(product => product.id.startsWith(prefix))
+  const productTotal = (prefix: string, shipping = false) => basket.products
+    .filter(product => product.id.startsWith(prefix) && Boolean(product.auchanShipping) === shipping)
     .reduce((sum, product) => sum + (product.cents ?? 0) * product.units, 0);
   const sampleTotal = productTotal("demo-");
   const carrefourTotal = productTotal("carrefour-");
   const auchanTotal = productTotal("auchan-");
+  const auchanShippingTotal = productTotal("auchan-online-", true);
   const weekly = weeklyMenus?.week === week ? weeklyMenus : null;
   const readyImages = new Set(weekly?.readyImages);
   const visibleRecipes = [...(generated[week] ?? []), ...(weekly?.recipes ?? [])].filter(recipe =>
@@ -377,7 +379,7 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
     const previous = basket.products.find(item => item.id === productId);
     let list = basket.products;
     if (previous) list = list.map(item => item.id === productId ? {
-      ...(addition?.id.startsWith("carrefour-") ? addition : item), units: item.units + delta,
+      ...(addition && /^(auchan|carrefour)-/.test(addition.id) ? addition : item), units: item.units + delta,
     } : item).filter(item => item.units > 0);
     else if (addition) list = [...list, addition];
     void save({ ...basket, products: list, validated: false }, delta > 0 ? "Produit ajouté au panier." : "");
@@ -434,7 +436,8 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
   function exportBasket() {
     const rows = [`Frigolo · ${weekLabel(week)}`, "", "Repas", ...basket.meals.map(meal => `- ${meal.moment} · ${meal.recipe.title} · ${meal.portions} portions`),
       "", "Ingrédients", ...ingredients.map(item => `- ${item.name} · ${quantity(item.quantity)} ${item.unit}`),
-      "", "Produits ajoutés", ...basket.products.map(item => `- ${item.units} × ${item.name} (${item.format})`)];
+      "", "Produits ajoutés", ...basket.products.map(item =>
+        `- ${item.units} × ${item.name} (${item.format})${item.auchanShipping ? " · Expédition séparée" : ""}`)];
     const url = URL.createObjectURL(new Blob([rows.join("\n")], { type: "text/plain;charset=utf-8" }));
     const link = document.createElement("a");
     link.href = url; link.download = `frigolo-${week}.txt`; link.click();
@@ -544,6 +547,10 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
                 <Star size={19} fill={isFavorite ? "currentColor" : "none"} />
               </button>
               <div className="card-content"><h2>{product.name}</h2><p className="muted small">{product.format}</p>
+                {product.auchanShipping
+                  ? <p className="muted small">Expédition séparée{product.auchanShipping.delivery && ` · ${product.auchanShipping.delivery}`}
+                    {product.auchanShipping.seller && ` · Vendu par ${product.auchanShipping.seller}`}</p>
+                  : product.id.startsWith("auchan-") && <p className="muted small">Avec ta livraison {liveCatalogue?.store ?? "Auchan"}</p>}
                 <p className="product-price">{product.cents === null ? "Prix non renseigné" : euro(product.cents)} <span className="muted small">{product.unitPrice}</span></p>
                 <button className="button soft full" disabled={busy} aria-label={`Ajouter ${product.name}, ${product.format}`} onClick={() => {
                   const id = basket.products.find(item => sameProduct(item, product))?.id ?? product.id;
@@ -558,7 +565,7 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
           {!products.length && !catalogueBusy && !catalogueError && <p className="empty">
             {liveCatalogue && search.trim().length < 2
               ? "Saisis au moins deux caractères pour chercher dans le catalogue."
-              : catalogue?.source === "auchan" ? `Aucun produit disponible en livraison depuis ${catalogue.store} dans les résultats consultés.`
+              : catalogue?.source === "auchan" ? "Aucun produit livrable dans les résultats consultés."
               : "Aucun produit ne correspond à cette recherche."}
           </p>}
         </>}
@@ -570,10 +577,11 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
             {ingredients.length > 0 && <><h3>Ingrédients des menus</h3><ul>{ingredients.map(item =>
               <li key={item.name + item.unit}><span>{item.name}</span><strong>{quantity(item.quantity)} {item.unit}</strong></li>)}</ul></>}
             {basket.products.length > 0 && <><h3>Produits ajoutés</h3><ul>{basket.products.map(item =>
-              <li key={item.id}><span>{item.name} · {item.format}</span><strong>× {item.units}</strong></li>)}</ul></>}
+              <li key={item.id}><span>{item.name} · {item.format}{item.auchanShipping && " · Expédition séparée"}</span><strong>× {item.units}</strong></li>)}</ul></>}
             {sampleTotal > 0 && <p className="muted small">Produits de démonstration {euro(sampleTotal)}. Ingrédients et livraison sans prix vérifié.</p>}
             {carrefourTotal > 0 && <p className="muted small">Produits Carrefour · {euro(carrefourTotal)} aux prix relevés lors de l’ajout. Hors ingrédients et livraison.</p>}
-            {auchanTotal > 0 && <p className="muted small">Produits Auchan · {euro(auchanTotal)} aux prix relevés lors de l’ajout. Hors ingrédients et livraison.</p>}
+            {auchanTotal > 0 && <p className="muted small">Livraison des courses Auchan · {euro(auchanTotal)} aux prix relevés lors de l’ajout. Hors ingrédients et frais.</p>}
+            {auchanShippingTotal > 0 && <p className="muted small">Expédition Auchan séparée · {euro(auchanShippingTotal)} aux prix relevés lors de l’ajout. Hors frais d’expédition.</p>}
           </div>
           <div className="surface order-box"><h2>{basket.validated ? "Panier validé" : "Validation de la semaine"}</h2>
             <p className="muted">Télécharge la liste après validation. Quand les courses sont faites, confirme l’achat pour retrouver les repas dans À cuisiner.</p>

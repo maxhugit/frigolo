@@ -58,6 +58,10 @@ export const productSchema = z.object({
   format: z.string().trim().min(1).max(60),
   units: z.number().int().min(1).max(99),
   cents: z.number().int().min(0).max(100000).nullable(),
+  auchanShipping: z.object({
+    seller: z.string().trim().min(1).max(100).optional(),
+    delivery: z.string().trim().min(1).max(100).optional(),
+  }).optional(),
 });
 
 export const mealSchema = z.object({

@@ -36,21 +36,30 @@ export function parseAuchanPage(html: string, sellerId: string) {
   const products = new Map<string, ProductListing>();
   $("article.product-thumbnail").each((_, card) => {
     const article = $(card);
-    const offer = article.find('.quantity-selector[data-seller-type="GROCERY"][data-delivery-channel="SHIPPING"]')
-      .filter((_, node) => $(node).attr("data-seller-id") === sellerId &&
-        $(node).attr("data-disable-button") !== "true" && !$(node).hasClass("disabled")).first();
+    const offer = article.find(".quantity-selector[data-product-id]").first();
+    if (offer.attr("data-delivery-channel") !== "SHIPPING" || offer.attr("data-disable-button") === "true" ||
+      offer.hasClass("disabled")) return;
+    const online = offer.attr("data-seller-type") === "ONLINE";
+    const local = offer.attr("data-seller-type") === "GROCERY" && offer.attr("data-seller-id") === sellerId;
+    if (!local && !online) return;
     const productId = offer.attr("data-product-id");
+    const offerId = offer.attr("data-offer-id");
     const name = article.find(".product-thumbnail__description").first().text().replace(/\s+/g, " ").trim();
     if (!productId || !uuid.test(productId) || !name) return;
+    const delivery = article.find(".delivery-promise").first().text().replace(/\s+/g, " ").trim();
+    if (online && (!offerId || !uuid.test(offerId) || /indisponible|non livr/i.test(delivery))) return;
+    const seller = article.find(".product-thumbnail__marketplace-label-link, .product-thumbnail__seller-label .bolder")
+      .first().text().replace(/\s+/g, " ").trim();
     const price = article.find(".product-price").first().text().replace(/\s/g, "").match(/^(\d+)[,.](\d{2})€/);
     const cents = price ? Number(price[1]) * 100 + Number(price[2]) : null;
     const format = article.find(".product-attribute").first().text().replace(/\s+/g, " ").trim();
     const unitPrice = article.find(".product-thumbnail__price").text().match(/\d+[,.]\d{2}\s*€\s*\/\s*(?:kg|l)\b/i)?.[0];
-    const id = "auchan-" + productId.toLowerCase();
+    const id = online && offerId ? "auchan-online-" + offerId.toLowerCase() : "auchan-" + productId.toLowerCase();
     products.set(id, { id, name: name.slice(0, 100), format: (format || "Format non renseigné").slice(0, 60), units: 1,
       cents: cents != null && cents <= 100_000 ? cents : null,
       unitPrice: unitPrice?.replace(/\s+/g, " "),
       image: productImage(article.find(".product-thumbnail__picture img[data-src]").first().attr("data-src")),
+      ...(online ? { auchanShipping: { seller: seller.slice(0, 100) || undefined, delivery: delivery.slice(0, 100) || undefined } } : {}),
     });
   });
   return {
