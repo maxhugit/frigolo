@@ -33,6 +33,10 @@ export function db() {
       CREATE TABLE IF NOT EXISTS auchan_transfers (
         week TEXT PRIMARY KEY, content TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS order_offer_checks (
+        week TEXT NOT NULL, line_key TEXT NOT NULL, revision INTEGER NOT NULL,
+        checked_at INTEGER NOT NULL, content TEXT NOT NULL, PRIMARY KEY (week, line_key)
+      );
     `);
   }
   return database;

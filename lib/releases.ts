@@ -1,5 +1,14 @@
 export const releases = [
   {
+    version: "0.3.1",
+    date: "6 décembre 2026",
+    changes: [
+      "Photos Auchan et fenêtre d’édition des articles dans la liste de courses.",
+      "Équivalents à résoudre et vérification du catalogue avant le transfert.",
+      "Mise à jour de la liste de courses quand le panier de la semaine change.",
+    ],
+  },
+  {
     version: "0.3.0",
     date: "6 décembre 2026",
     changes: [

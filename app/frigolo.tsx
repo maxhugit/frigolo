@@ -83,6 +83,7 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
   const [week, setWeek] = useState(initialWeek);
   const [currentWeek, setCurrentWeek] = useState(thisWeek);
   const [stored, setStored] = useState<Versioned | null>(null);
+  const [basketChanges, setBasketChanges] = useState(0);
   const [retry, setRetry] = useState(0);
   const [page, setPage] = useState<FrigoloTab>(initialTab);
   const [releaseOpen, setReleaseOpen] = useState(false);
@@ -416,6 +417,7 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
       }
       if (response.status === 409) {
         setStored(await response.json() as Versioned);
+        setBasketChanges(value => value + 1);
         setError("Le panier a été modifié sur un autre appareil. Il a été actualisé. Tu peux refaire ta modification.");
         return false;
       }
@@ -424,6 +426,7 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
         throw Error(result?.error || "Impossible d’enregistrer le panier.");
       }
       setStored(await response.json() as Versioned);
+      setBasketChanges(value => value + 1);
       setNotice(message);
       return true;
     } catch (reason) {
@@ -660,7 +663,7 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
           </p>}
         </>}
 
-        {page === "Commande" && <Commandes week={week} sessionVersion={catalogueRetry}
+        {page === "Commande" && <Commandes week={week} sessionVersion={catalogueRetry} basketChanges={basketChanges}
           onBasket={handleOrderBasket} onCook={openCooking} onLogin={handleOrderLogin} onVerification={handleOrderVerification} />}
         {page === "À cuisiner" && <>
           <div className="surface order-box">

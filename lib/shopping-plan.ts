@@ -55,6 +55,8 @@ export function selectPackage(line: ShoppingLine, products: Basket["products"]) 
     const name = comparableWords(product.name);
     if (!size || !words.every(word => name.includes(word) || name.includes(word + "s") || word.endsWith("s") && name.includes(word.slice(0, -1)))) return [];
     if (!words.includes("sans") && /\bsans (?:lactose|gluten|sucre)\b/.test(productSearchText(product.name))) return [];
+    if (name.some(word => ["caille", "cailles", "puree", "veloute", "soupe", "chips"].includes(word) &&
+      !words.includes(word) && !words.includes(word.replace(/s$/, "")))) return [];
     const units = packageCount(remaining(line), size);
     if (units < 1 || units > 99) return [];
     return [{ product: { ...product, units }, cost: product.cents * units, amount: size * units }];

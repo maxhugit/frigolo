@@ -7,6 +7,7 @@ export const lowCalorieLimit = 500;
 export const moments = ["Matin", "Midi", "Soir"] as const;
 export type Moment = typeof moments[number];
 export const mealCategories = ["Petit déjeuner", "Repas", "Dessert", "Entrée"] as const;
+export const auchanProductPath = /^\/[a-z0-9-]+\/pr-[a-z0-9-]+$/i;
 export type MealCategory = typeof mealCategories[number];
 export const cookingMethods = ["Au four", "À la poêle", "À la casserole", "À la vapeur", "Au gril", "Sans cuisson", "Bosch Cookit"] as const;
 export type CookingMethod = typeof cookingMethods[number];
@@ -59,8 +60,10 @@ export const productSchema = z.object({
   format: z.string().trim().min(1).max(60),
   units: z.number().int().min(1).max(99),
   cents: z.number().int().min(0).max(100000).nullable(),
+  image: z.string().optional().transform(value => value && value.length <= 800 && /^https:\/\/cdn\.auchan\.fr\/media\/[^\s]+$/.test(value) ? value : undefined),
   auchanOffer: z.object({
     productId: z.uuid(), offerId: z.uuid(), sellerId: z.uuid(), sellerType: z.enum(["GROCERY", "ONLINE"]),
+    path: z.string().max(250).regex(auchanProductPath).optional(),
   }).optional(),
   auchanShipping: z.object({
     seller: z.string().trim().min(1).max(100).optional(),
@@ -89,6 +92,8 @@ export const shoppingPlanSchema = z.array(shoppingEditsSchema.extend({
   need: z.object({ quantity: z.number().positive(), unit: z.enum(["g", "ml", "pièce"]) }).optional(),
 })).max(480);
 export type ShoppingLine = z.infer<typeof shoppingPlanSchema>[number];
+export type OrderOfferStatus = "available" | "unmatched" | "unavailable" | "unverified";
+export type OrderOfferCheck = { status: OrderOfferStatus; product?: Product };
 const purchaseSchema = z.object({
   id: z.uuid(),
   date: z.iso.datetime(),
@@ -128,6 +133,7 @@ export type Order = {
   validated?: boolean;
   auchanSentAt?: string;
   transferPending?: boolean;
+  offerChecks?: Record<string, OrderOfferStatus>;
 };
 
 export function productKey(product: Pick<Product, "name" | "format">) {

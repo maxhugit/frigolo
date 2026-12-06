@@ -201,10 +201,24 @@ dialog::backdrop{background:#192944a0}
 .order-source li{display:grid;padding-block:4px}
 .order-edit-list>li{padding-block:8px;border-bottom:1px solid var(--border)}
 .order-edit-list>li[data-skipped]{background:var(--bg);color:var(--muted)}
-.order-line-heading{display:flex;justify-content:space-between;gap:8px}
-.order-line-heading>strong{white-space:nowrap}
-.order-line-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:3px}
-.order-line-actions .icon-button{min-height:36px}
+.order-list-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.order-edit-list>.order-edit-row{display:flex;align-items:center;gap:8px;padding-block:4px}
+.order-line-button{display:grid;grid-template-columns:52px minmax(0,1fr) max-content auto;flex:1;align-items:center;gap:9px;min-width:0;min-height:58px;border:0;border-radius:8px;padding:4px 5px;text-align:left;background:transparent}
+.order-line-button:hover:not(:disabled){background:var(--soft)}
+.order-line-title{display:grid;gap:1px;overflow-wrap:anywhere;line-height:1.28}
+.order-line-title strong{white-space:normal}
+.order-line-price{white-space:nowrap}
+.order-line-chevron{color:var(--muted)}
+.order-thumbnail{width:52px;height:52px;display:grid;place-items:center;flex:none;border:1px solid var(--border);border-radius:8px;background:var(--paper);overflow:hidden;color:var(--muted)}
+.order-thumbnail img{width:100%;height:100%;object-fit:contain}
+.order-line-remove{flex:none;padding-inline:5px;font-size:.85rem}
+.order-issues,.order-offer-issue{color:#7b5103}
+.order-issues{background:#fff3d8;border-color:#edd398;font-size:.86rem}
+.order-picker-summary{padding:9px 10px;background:var(--soft);border-radius:8px}
+.order-picker-product{display:flex;gap:9px;align-items:center}
+.order-picker-quantity{display:flex;align-items:center;gap:8px}
+.order-picker-quantity input{width:76px;text-align:center}
+.order-picker .order-product-choice>span:nth-child(2){min-width:0;overflow-wrap:anywhere}
 .order-check{display:flex;align-items:center;gap:9px;width:100%;min-height:40px;cursor:pointer}
 .order-check span{flex:1}
 .order-check input{flex-shrink:0}
@@ -221,4 +235,9 @@ dialog::backdrop{background:#192944a0}
   .order-detail-top,.order-detail-scroll,.order-detail-bottom{padding-inline:10px}
   .order-detail-bottom .order-total{flex-basis:100%}
   .order-detail-bottom .button{font-size:.83rem;padding-inline:8px;gap:4px}
+  .order-line-button{grid-template-columns:43px minmax(0,1fr) max-content;gap:6px}
+  .order-line-button .order-thumbnail{width:43px;height:43px}
+  .order-line-chevron{display:none}
+  .order-line-price{font-size:.82rem}
+  .order-edit-list>.order-edit-row{gap:3px}
 }

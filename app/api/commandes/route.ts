@@ -6,13 +6,14 @@ import { auchanConfig, AuchanVerificationError, searchAuchan } from "@/lib/aucha
 import { transmitAuchan } from "@/lib/auchan-cart";
 import { beginTransfer, endTransfer, pendingTransfer, recordTransfer, transferIsActive } from "@/lib/order-transfer-state";
 import { makeShoppingPlan, selectPackage } from "@/lib/shopping-plan";
+import { offerCheckLifetime, readOfferChecks, recordOfferChecks, verifyShoppingOffers } from "@/lib/order-catalogue";
 
 export const runtime = "nodejs";
 const headers = { "Cache-Control": "no-store" };
 const lineKey = z.string().min(1).max(240);
 const requestSchema = z.object({
   week: mondaySchema, revision: z.number().int().positive(),
-  action: z.enum(["prepare", "suggest", "edit", "purchase", "send"]),
+  action: z.enum(["prepare", "suggest", "verify", "edit", "purchase", "send"]),
   channel: z.enum(["auchan", "store"]).optional(),
   totalCents: z.number().int().min(0).max(10_000_000).nullable().optional(),
   keys: z.array(lineKey).min(1).max(3).optional(),
@@ -37,8 +38,16 @@ export function GET() {
     const week = String(row.week);
     const basket = basketSchema.parse(JSON.parse(String(row.content)));
     if (basket.meals.length || basket.products.length) {
+      const revision = Number(row.revision);
+      const verified = basket.shoppingPlan ? readOfferChecks(week) : new Map();
+      const plan = basket.shoppingPlan?.map(line => {
+        const checked = verified.get(line.key)?.product;
+        return checked?.id === line.product?.id && checked?.image
+          ? { ...line, product: { ...line.product!, image: checked.image } } : line;
+      });
       const order: Order = { id: "semaine-" + week, week, meals: basket.meals, products: basket.products,
-        ingredientProducts: eligible(basket), shoppingPlan: basket.shoppingPlan, revision: Number(row.revision),
+        ingredientProducts: eligible(basket), shoppingPlan: plan, revision,
+        offerChecks: Object.fromEntries([...verified].filter(([, check]) => check.revision === revision).map(([key, check]) => [key, check.status])),
         validated: basket.validated, auchanSentAt: basket.auchanSentAt, transferPending: Boolean(pendingTransfer(week)) };
       (week >= today ? active : past).push(order);
     }
@@ -140,12 +149,32 @@ export async function POST(request: Request) {
     }
     if (basket.auchanSentAt) return error("Cette liste a déjà été transférée. Ouvre le panier Auchan pour la vérifier.", 409);
     const lines = activeLines(plan);
+    if (action === "verify") {
+      if (!keys) return error("La sélection à vérifier est vide.");
+      const results = await verifyShoppingOffers(lines.filter(line => keys.includes(line.key)), readOfferChecks(week), request.signal);
+      const latest = db().prepare("SELECT revision FROM baskets WHERE week = ?").get(week);
+      if (Number(latest?.revision) !== revision) return error("La commande a changé. Elle va être actualisée.", 409);
+      recordOfferChecks(week, revision, results);
+      return Response.json({ checks: Object.fromEntries(results) }, { headers });
+    }
     if (!lines.length || lines.some(line => !line.product || !line.product.id.startsWith("auchan-"))) {
       return error("Associe les lignes restantes à un produit Auchan ou retire-les de la liste à acheter.");
     }
+    const pending = pendingTransfer(week);
+    const checks = readOfferChecks(week);
+    const valid = lines.every(line => {
+      const check = checks.get(line.key);
+      return check?.revision === revision && check.status === "available" && Date.now() - check.checkedAt <= offerCheckLifetime;
+    });
+    if (!pending && !valid) {
+      return Response.json({ status: "auchan_check_required", error: "Vérifie les articles Auchan avant le transfert." }, { status: 409, headers });
+    }
     if (!beginTransfer(week)) return error("Un envoi vers Auchan est déjà en cours.", 409);
     try {
-      const guard = await transmitAuchan(lines.flatMap(line => line.product ? [line.product] : []), confirmation, pendingTransfer(week),
+      const products = lines.flatMap(line => line.product ? [{
+        ...line.product, auchanOffer: checks.get(line.key)?.product?.auchanOffer ?? line.product.auchanOffer,
+      }] : []);
+      const guard = await transmitAuchan(products, confirmation, pending,
         transfer => recordTransfer(week, revision, transfer));
       if (guard) return Response.json({ status: "auchan_cart_not_empty", ...guard }, { status: 409, headers });
       return write(week, revision, { ...basket, auchanSentAt: new Date().toISOString() }, true);

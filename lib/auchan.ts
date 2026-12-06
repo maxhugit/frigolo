@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { load } from "cheerio";
 import { compareProducts, productSortValue, type AuchanVerification, type ProductListing, type ProductSort } from "./catalogue";
 import { startAuchanLogin } from "./auchan-session";
+import { auchanProductPath, type Product } from "./domain";
 
 const origin = "https://www.auchan.fr";
 export const maxAuchanPage = 1000;
@@ -81,8 +82,10 @@ export function parseAuchanPage(html: string, sellerId: string) {
         .map(attribute => element.attr(attribute)?.trim().split(/[\s,]/, 1)[0])),
     ].map(productImage).find(Boolean);
     const id = online && offerId ? "auchan-online-" + offerId.toLowerCase() : "auchan-" + productId.toLowerCase();
+    const path = article.find("a[href]").toArray().map(link => $(link).attr("href"))
+      .find(href => href && href.length <= 250 && auchanProductPath.test(href));
     const auchanOffer = offerId && uuid.test(offerId) && offerSeller && uuid.test(offerSeller)
-      ? { productId, offerId, sellerId: offerSeller, sellerType: online ? "ONLINE" as const : "GROCERY" as const }
+      ? { productId, offerId, sellerId: offerSeller, sellerType: online ? "ONLINE" as const : "GROCERY" as const, path }
       : undefined;
     products.set(id, { id, name: name.slice(0, 100), format: (format || "Format non renseigné").slice(0, 60), units: 1,
       cents: cents != null && cents <= 100_000 ? cents : null,
@@ -96,6 +99,34 @@ export function parseAuchanPage(html: string, sellerId: string) {
     products: [...products.values()],
     hasNextPage: $('nav.pagination-main__container[data-last-page="false"]').length > 0,
   };
+}
+
+export async function offerOnProductPage(product: Product, cookie: string, signal: AbortSignal) {
+  const offer = product.auchanOffer;
+  if (!offer?.path || !auchanProductPath.test(offer.path)) return null;
+  const response = await get(new URL(offer.path, origin), cookie, "text/html", signal, false);
+  if (response.status === 404 || response.status === 410) {
+    await response.body?.cancel();
+    return { available: false };
+  }
+  if (!response.ok || !response.headers.get("content-type")?.includes("text/html")) {
+    await response.body?.cancel();
+    return null;
+  }
+  const $ = load(await response.text());
+  const candidates = $(".quantity-selector[data-product-id]").filter((_, element) => {
+    const item = $(element);
+    return item.attr("data-product-id") === offer.productId && item.attr("data-offer-id") === offer.offerId &&
+      item.attr("data-seller-id") === offer.sellerId && item.attr("data-seller-type") === offer.sellerType;
+  });
+  if (candidates.length === 0) return null;
+  const available = candidates.toArray().some(element => {
+    const item = $(element);
+    return item.attr("data-delivery-channel") === "SHIPPING" && item.attr("data-disable-button") !== "true" && !item.hasClass("disabled");
+  });
+  const image = [product.image, $('meta[property="og:image"]').attr("content"),
+    $('meta[itemprop="image"]').attr("content")].map(productImage).find(Boolean);
+  return { available, image };
 }
 
 async function cookieFrom(path: string | undefined) {
