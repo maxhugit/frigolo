@@ -1,5 +1,11 @@
 export const releases = [
   {
+    version: "0.3.18",
+    date: "6 décembre 2026",
+    changes: ["Sélecteur de jour fixe en haut de la liste À cuisiner sur téléphone.",
+      "Mode Batch cooking avec étapes par plat, ingrédients communs et minuteurs indépendants."],
+  },
+  {
     version: "0.3.17",
     date: "6 décembre 2026",
     changes: ["Photos et cartes de repas agrandies dans la vue Liste d’À cuisiner."],
