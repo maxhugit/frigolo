@@ -39,13 +39,20 @@ export async function PUT(request: Request) {
   const unchanged = JSON.stringify(previous.basket.meals) === JSON.stringify(basket.meals) &&
     JSON.stringify(previous.basket.products) === JSON.stringify(basket.products);
   if (!unchanged && (previous.basket.auchanSentAt || transferIsActive(week) || pendingTransfer(week))) {
-    return Response.json({ error: "Cette commande est liée au panier Auchan. Vérifie le transfert et confirme l’achat avant de modifier le panier de la semaine." }, { status: 423 });
+    return Response.json({ error: "Reviens à l’étape Courses ou Commande avant de modifier le panier de la semaine." }, { status: 423 });
   }
+  const requestedPurchases = new Map(basket.purchases.map(purchase => [purchase.id, purchase]));
+  const purchases = previous.basket.purchases.map(purchase => {
+    const realized = new Set(requestedPurchases.get(purchase.id)?.meals.filter(meal => meal.done).map(meal => meal.id));
+    return { ...purchase, meals: purchase.meals.map(meal => realized.has(meal.id) ? { ...meal, done: true } : meal) };
+  });
   const next = {
     ...basket,
+    purchases,
     ingredientProducts: previous.basket.ingredientProducts.filter(item => kept.has(item.key)),
     shoppingPlan: unchanged ? previous.basket.shoppingPlan : updateShoppingPlan(previous.basket, basket),
     auchanSentAt: unchanged ? previous.basket.auchanSentAt : undefined,
+    auchanReopened: previous.basket.auchanReopened,
   };
   const content = JSON.stringify(next);
   const result = revision === 0

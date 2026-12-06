@@ -127,6 +127,7 @@ export const basketSchema = z.object({
   ingredientProducts: ingredientProductsSchema.default([]),
   shoppingPlan: shoppingPlanSchema.optional(),
   auchanSentAt: z.iso.datetime().optional(),
+  auchanReopened: z.boolean().optional(),
 });
 export type Basket = z.infer<typeof basketSchema>;
 export type Meal = Basket["meals"][number];
@@ -147,6 +148,7 @@ export type Order = {
   revision?: number;
   validated?: boolean;
   auchanSentAt?: string;
+  auchanReopened?: boolean;
   transferPending?: boolean;
   offerChecks?: Record<string, OrderOfferStatus>;
 };

@@ -1,5 +1,10 @@
 export const releases = [
   {
+    version: "0.3.8",
+    date: "6 décembre 2026",
+    changes: ["Retour aux étapes Commande et Courses avant confirmation de l’achat, même après un transfert vers Auchan."],
+  },
+  {
     version: "0.3.7",
     date: "6 décembre 2026",
     changes: ["Rapport Auchan avec changements de prix, offres introuvables et équivalents à approuver. Étape Courses raccourcie."],

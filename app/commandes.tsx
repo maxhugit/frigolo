@@ -9,7 +9,8 @@ import { euro, quantity, weekLabel, type Order, type OrderOfferCheck, type Order
 import { makeShoppingPlan, packageCount, packageSize, remaining } from "@/lib/shopping-plan";
 import { packContentsLabel, packFormat, withOfferPresentation } from "@/lib/pack-contents";
 
-type Action = "purchase" | "prepare" | "suggest" | "send" | "edit" | "verify" | "review" | "apply_review";
+type Action = "purchase" | "prepare" | "suggest" | "send" | "edit" | "verify" | "review" | "apply_review" | "reopen";
+type ReturnStep = "order" | "shopping";
 type Props = {
   week: string;
   sessionVersion: number;
@@ -245,6 +246,7 @@ export function Commandes({ week, sessionVersion, basketChanges, onBasket, onCoo
   const [progress, setProgress] = useState("");
   const [purchaseOpen, setPurchaseOpen] = useState(false);
   const [guard, setGuard] = useState<CartGuard | null>(null);
+  const [returnStep, setReturnStep] = useState<ReturnStep | null>(null);
   const [picker, setPicker] = useState<ShoppingLine | null>(null);
   const [report, setReport] = useState<ReviewReport | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
@@ -327,6 +329,7 @@ export function Commandes({ week, sessionVersion, basketChanges, onBasket, onCoo
       return line.product ? { ...line, product: withOfferPresentation(line.product, previous?.product) } : line;
     });
     const next = { ...order, revision: value.revision, shoppingPlan, offerChecks,
+      auchanReopened: value.basket.auchanReopened,
       validated: value.basket.validated, auchanSentAt: value.basket.auchanSentAt, transferPending: false };
     setOrders(items => items.map(item => item.id === next.id ? next : item));
     return next;
@@ -429,6 +432,24 @@ export function Commandes({ week, sessionVersion, basketChanges, onBasket, onCoo
     });
   }
 
+  function reopen(step: ReturnStep) {
+    void run(async order => {
+      const value = await request(order, "reopen", { step });
+      if (!value) return;
+      update(order, value);
+      setReturnStep(null);
+      setShopping(false);
+      setIssuesOnly(false);
+      if (step === "order") {
+        setChecks([]);
+        try { localStorage.removeItem(checksKey + order.id); } catch {}
+      }
+      if (order.auchanSentAt || order.transferPending) {
+        setNotice("Commande rouverte. Vérifie le contenu du panier Auchan avant un nouveau transfert.");
+      }
+    });
+  }
+
   function send(confirmation?: string) {
     setGuard(null);
     void run(async order => {
@@ -525,8 +546,15 @@ export function Commandes({ week, sessionVersion, basketChanges, onBasket, onCoo
           <ol className="order-steps" aria-label="Étapes de la commande">
             {["Commande", "Courses", shopping || selected.purchase?.channel === "store" ? "En magasin" : "Transfert", "Achat"].map((label, index) => {
               const finished = index < stage || stage === 3;
+              const canReturn = !selected.purchase && finished && index < 2;
+              const content = <><span className="order-step-dot" aria-hidden="true">{finished ? <Check size={14} /> : index + 1}</span><span>{label}</span></>;
               return <li key={index} data-finished={finished || undefined} aria-current={index === stage && !finished ? "step" : undefined}>
-                <span className="order-step-dot" aria-hidden="true">{finished ? <Check size={14} /> : index + 1}</span><span>{label}</span>
+                {canReturn ? <button type="button" className="order-step-return" disabled={pending}
+                  aria-label={index === 0 ? "Revenir à Commande" : "Revenir aux courses"}
+                  onClick={() => {
+                    if (index === 0 || selected.transferPending) setReturnStep(index === 0 ? "order" : "shopping");
+                    else reopen("shopping");
+                  }}>{content}</button> : content}
               </li>;
             })}
           </ol>
@@ -576,7 +604,7 @@ export function Commandes({ week, sessionVersion, basketChanges, onBasket, onCoo
               "Vérifie les quantités chez Auchan avant de confirmer l’achat."}</p>
           </div>}
           {shopping && <><h3>Mode courses</h3><ul className="order-edit-list">{groceries.map(line => <li key={line.key}>
-            <label className="order-check"><input type="checkbox" checked={checks.includes(line.key)} onChange={() => toggle(line.key)} />
+            <label className="order-check"><input type="checkbox" disabled={!!selected.purchase} checked={checks.includes(line.key)} onChange={() => toggle(line.key)} />
               <span>{line.product?.name ?? line.label}</span><strong>{lineAmount(line)}</strong></label>
           </li>)}</ul></>}
         </div>
@@ -639,8 +667,23 @@ export function Commandes({ week, sessionVersion, basketChanges, onBasket, onCoo
     {guard && <OrderDialog title="Le panier Auchan n’est pas vide" close={() => setGuard(null)}>
       <div className="dialog-form">
         <p>Ton panier contient déjà {count(guard.count, "ligne")}. Les produits de cette liste s’ajouteront aux articles et aux quantités déjà présents.</p>
-        <div className="order-actions"><button className="button" onClick={() => setGuard(null)}>Annuler</button>
+        {selected.auchanReopened && <p className="muted small">Les articles d’un envoi précédent peuvent encore être présents. Vérifie les quantités chez Auchan avant de transférer à nouveau.</p>}
+        <div className="order-actions">
+          {selected.auchanReopened && <a className="button" href={cartUrl} target="_blank" rel="noopener noreferrer">Voir le panier Auchan</a>}
+          <button className="button" onClick={() => setGuard(null)}>Annuler</button>
           <button className="button primary" onClick={() => send(guard.fingerprint)}>Je transfère quand même</button></div>
+      </div>
+    </OrderDialog>}
+    {returnStep && <OrderDialog title={returnStep === "order" ? "Revenir à Commande" : "Revenir aux courses"} close={() => { if (!pending) setReturnStep(null); }}>
+      <div className="dialog-form">
+        <p>{returnStep === "order" ? "Les menus et les produits supplémentaires sont conservés. Une nouvelle liste de courses remplacera la liste préparée et ses modifications."
+          : "La liste de courses redevient modifiable. Auchan n’a pas confirmé le résultat du dernier transfert."}</p>
+        {(selected.auchanSentAt || selected.transferPending) && <p className="muted small">Les articles déjà ajoutés restent dans le panier Auchan.</p>}
+        {feedback && <p role="alert" className="error">{feedback}</p>}
+        <div className="order-actions">
+          <button type="button" className="button" disabled={pending} onClick={() => setReturnStep(null)}>Annuler</button>
+          <button type="button" className="button primary" disabled={pending} onClick={() => reopen(returnStep)}>Revenir à cette étape</button>
+        </div>
       </div>
     </OrderDialog>}
     {purchaseOpen && <OrderDialog title="Confirmer l’achat" close={() => setPurchaseOpen(false)}>
