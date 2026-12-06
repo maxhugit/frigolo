@@ -1,9 +1,11 @@
 import { mondayInParis, shiftWeek } from "@/lib/domain";
+import { tabFromUrl } from "@/lib/navigation";
 import { Frigolo } from "./frigolo";
 
 export const dynamic = "force-dynamic";
 
-export default function Page() {
+export default async function Page({ searchParams }: { searchParams: Promise<{ onglet?: string | string[] }> }) {
   const thisWeek = mondayInParis();
-  return <Frigolo thisWeek={thisWeek} initialWeek={shiftWeek(thisWeek, 7)} />;
+  const { onglet } = await searchParams;
+  return <Frigolo thisWeek={thisWeek} initialWeek={shiftWeek(thisWeek, 7)} initialTab={tabFromUrl(onglet)} />;
 }

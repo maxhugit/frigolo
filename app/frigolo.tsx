@@ -8,7 +8,7 @@ import { sampleProducts, type AuchanVerification, type CatalogueResult, type Pro
 import { cookingMethods, emptyBasket, euro, ingredientsFor, mealCategories, mealSchema, mondayInParis, mondaySchema, moments, productIdentity, productSearchText, quantity, recipeCategory, recipeCooking, recipeSchema, relativeWeekLabel, sameProduct, shiftWeek, suggestionSchema, weeklyMenuCount, weekLabel, type Basket, type CookingMethod, type Meal, type MealCategory, type Moment, type Product, type ShoppingHistory, type Suggestion, type Versioned } from "@/lib/domain";
 
 import { Commandes } from "./commandes";
-type PageName = "Menus" | "Produits" | "Commande" | "À cuisiner";
+import { frigoloTabs, type FrigoloTab } from "@/lib/navigation";
 type RecipeDetail = Omit<Meal, "id"> & { id?: string };
 const defaultPortions = 4;
 const mealDraftKey = "frigolo-meal-draft";
@@ -18,12 +18,12 @@ function requiresLogin(response: Response) {
   return response.type === "opaqueredirect" || response.status === 401 || response.status === 403;
 }
 
-function Modal({ title, children, onClose, className = "" }: {
-  title: string; children: ReactNode; onClose: () => void; className?: string;
+function Modal({ title, children, onClose }: {
+  title: string; children: ReactNode; onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { dialog.current?.showModal(); }, []);
-  return <dialog ref={dialog} className={className} aria-label={title} onCancel={event => {
+  return <dialog ref={dialog} aria-label={title} onCancel={event => {
     event.preventDefault();
     onClose();
   }}>
@@ -38,7 +38,7 @@ function Modal({ title, children, onClose, className = "" }: {
 function BasketPanel({ basket, week, pending, edit, remove, adjust, navigate }: {
   basket: Basket; week: string; pending: boolean;
   edit: (meal: Meal) => void; remove: (meal: Meal) => void; adjust: (id: string, delta: number) => void;
-  navigate: (page: PageName) => void;
+  navigate: (page: FrigoloTab) => void;
 }) {
   return <>
     <p className="muted basket-date">{weekLabel(week)}</p>
@@ -66,12 +66,12 @@ function BasketPanel({ basket, week, pending, edit, remove, adjust, navigate }: 
   </>;
 }
 
-export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWeek: string }) {
+export function Frigolo({ thisWeek, initialWeek, initialTab }: { thisWeek: string; initialWeek: string; initialTab: FrigoloTab }) {
   const [week, setWeek] = useState(initialWeek);
   const [currentWeek, setCurrentWeek] = useState(thisWeek);
   const [stored, setStored] = useState<Versioned | null>(null);
   const [retry, setRetry] = useState(0);
-  const [page, setPage] = useState<PageName>("Menus");
+  const [page, setPage] = useState<FrigoloTab>(initialTab);
   const [categories, setCategories] = useState<MealCategory[]>([]);
   const [cooking, setCooking] = useState<CookingMethod | "">("");
   const [calories, setCalories] = useState("");
@@ -101,7 +101,7 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
   const [showVerification, setShowVerification] = useState(false);
   const [verificationBusy, setVerificationBusy] = useState(false);
   const [verificationError, setVerificationError] = useState("");
-  const [mobileCart, setMobileCart] = useState(false);
+  const [cartOpen, setCartOpen] = useState(false);
   const [recipeDetail, setRecipeDetail] = useState<RecipeDetail | null>(null);
   const [selected, setSelected] = useState<Meal | null>(null);
   const [notice, setNotice] = useState("");
@@ -109,7 +109,6 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
   const [loginRequired, setLoginRequired] = useState(false);
   const [pending, setPending] = useState(false);
   const saving = useRef(false);
-  const desktopCart = useRef<HTMLElement>(null);
   const lastWeek = shiftWeek(currentWeek, 4 * 7);
   const changeWeek = useCallback((next: string) => {
     if (saving.current || next === week || next < currentWeek || next > lastWeek) return;
@@ -132,14 +131,10 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
     if ("serviceWorker" in navigator && window.isSecureContext && process.env.NODE_ENV === "production") {
       navigator.serviceWorker.register("/sw.js").catch(() => undefined);
     }
-    const media = window.matchMedia("(max-width: 720px)");
-    const closeOnDesktop = () => { if (!media.matches) setMobileCart(false); };
     const refreshCurrentWeek = () => setCurrentWeek(mondayInParis());
-    media.addEventListener("change", closeOnDesktop);
     window.addEventListener("focus", refreshCurrentWeek);
     const calendarTimer = window.setInterval(refreshCurrentWeek, 60000);
     return () => {
-      media.removeEventListener("change", closeOnDesktop);
       window.removeEventListener("focus", refreshCurrentWeek);
       window.clearInterval(calendarTimer);
     };
@@ -304,11 +299,15 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
     setCatalogueBusy(value.trim().length >= 2);
   }
 
-  function navigate(next: PageName) {
+  const navigate = useCallback((next: FrigoloTab) => {
     if (next === "Produits" && page !== next) setCataloguePage(1);
+    const url = new URL(window.location.href);
+    if (next === "Menus") url.searchParams.delete("onglet");
+    else url.searchParams.set("onglet", frigoloTabs[next]);
+    if (url.href !== window.location.href) window.history.replaceState(null, "", url);
     setPage(next);
-    setMobileCart(false);
-  }
+    setCartOpen(false);
+  }, [page]);
   function reconnect() {
     if (selected) {
       try { sessionStorage.setItem(mealDraftKey, JSON.stringify({ week, meal: selected })); }
@@ -444,8 +443,8 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
   }
   const openCooking = useCallback((target: string) => {
     if (target !== week) { setStored(null); setWeek(target); }
-    setError(""); setNotice(""); setPage("À cuisiner");
-  }, [week]);
+    setError(""); setNotice(""); navigate("À cuisiner");
+  }, [navigate, week]);
   const handleOrderBasket = useCallback((target: string, value: Versioned) => {
     if (target === week) setStored(value);
   }, [week]);
@@ -463,8 +462,8 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
   return <div className="app">
     <header className="top"><div className="top-inner">
       <button className="brand" onClick={() => navigate("Menus")}><Image src="/icon-192.png?v=2" width={39} height={39} alt="" unoptimized />Frigolo</button>
-      {page !== "Commande" && <div className="header-controls">
-        <div className="week-controls">
+      <div className="header-controls">
+        {page !== "Commande" && <div className="week-controls">
           <button className="icon-button" disabled={pending || week <= currentWeek} aria-label="Semaine précédente" onClick={() => changeWeek(shiftWeek(week, -7))}><ChevronLeft size={17} /></button>
           <button type="button" className="week-display" aria-label="Revenir à cette semaine"
             disabled={pending || week === currentWeek} onClick={() => changeWeek(currentWeek)}>
@@ -475,9 +474,9 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
             </span>
           </button>
           <button className="icon-button" disabled={pending || week >= lastWeek} aria-label="Semaine suivante" onClick={() => changeWeek(shiftWeek(week, 7))}><ChevronRight size={17} /></button>
-        </div>
-        <button className="button header-basket" aria-label={`Panier, ${count} éléments`} onClick={() => window.matchMedia("(max-width: 720px)").matches ? setMobileCart(true) : desktopCart.current?.focus()}><ShoppingBasket size={18} /><span className="basket-label">Panier</span><span className="basket-count">{count}</span></button>
-      </div>}
+        </div>}
+        <button className="button header-basket" aria-label={`Panier, ${count} éléments`} aria-haspopup="dialog" onClick={() => setCartOpen(true)}><ShoppingBasket size={18} /><span className="basket-label">Panier</span><span className="basket-count">{count}</span></button>
+      </div>
     </div></header>
     <nav className="nav" aria-label="Sections"><div className="nav-inner">
       {([["Menus", BookOpen], ["Produits", Search], ["Commande", ShoppingBag], ["À cuisiner", Utensils]] as const).map(([name, Icon]) =>
@@ -486,10 +485,6 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
     </div></nav>
 
     <main className={page === "Commande" ? "layout orders-page" : "layout"}>
-      {page !== "Commande" && <aside className="desktop-cart surface" ref={desktopCart} tabIndex={-1} aria-label="Panier de la semaine">
-        <h2>Panier de la semaine</h2>{panel}
-      </aside>}
-
       <section className="main-panel" aria-label={page}>
         {error && !selected && <div className="feedback error" role="alert">{error}
           {loginRequired ? <button className="text-button" onClick={reconnect}>Se reconnecter</button>
@@ -628,7 +623,7 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
         })()}
       </div>
     </Modal>}
-    {mobileCart && <Modal title="Panier de la semaine" className="mobile-cart" onClose={() => setMobileCart(false)}>{panel}</Modal>}
+    {cartOpen && <Modal title="Panier de la semaine" onClose={() => setCartOpen(false)}>{panel}</Modal>}
     {selected && <Modal title={basket.meals.some(meal => meal.id === selected.id) ? "Modifier le repas" : "Ajouter au panier"} onClose={() => { if (!pending) setSelected(null); }}>
       <form className="dialog-form" onSubmit={saveMeal}>
         <p>{selected.recipe.title}</p>
