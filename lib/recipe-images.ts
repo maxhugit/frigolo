@@ -118,11 +118,14 @@ async function deleteExpiredRecipeImages(currentWeek: string) {
   `).all(cutoff);
   const lookup = db().prepare("SELECT 1 FROM recipe_images WHERE id = ? AND status = 'ready'");
   const expire = db().prepare("UPDATE recipe_images SET status = 'expired' WHERE id = ? AND status = 'ready'");
+  const cooking = db().prepare("SELECT json_extract(content, '$.completedOn') AS completed FROM cooking_progress WHERE purchase_id=? AND meal_id=?");
   for (const row of baskets) {
     const basket = basketSchema.parse(JSON.parse(String(row.content)));
     for (const purchase of basket.purchases) {
       for (const meal of purchase.meals) {
         if (!meal.done) continue;
+        const completed = cooking.get(purchase.id, meal.id)?.completed;
+        if (typeof completed === "string" && completed >= cutoff) continue;
         const id = imageId(meal.imageWeek ?? String(row.week), meal.recipe);
         if (!lookup.get(id)) continue;
         await rm(imagePath(id), { force: true });

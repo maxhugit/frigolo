@@ -27,7 +27,9 @@ type Props = {
   onDraftMeal: (week: string, meal: Meal) => void;
   onDraftProduct: (week: string, product: Product) => void;
   onDraftRemove: (week: string, kind: "meals" | "products", id: string) => void;
+  initialOrderId: string;
   onSelection: (selection: OrderBasketSelection | null) => void;
+  onWeekSelect: (week: string) => void;
   basketTarget: string | null;
   onBasketTargetHandled: () => void;
   onBasket: (week: string, value: Versioned) => void;
@@ -337,9 +339,9 @@ function StoreShopping({ groceries, checks, aisles, close, toggle }: {
   </dialog>;
 }
 
-export function Commandes({ week, currentWeek, sessionVersion, basketChanges, draftBusy, onDraftMeal, onDraftProduct, onDraftRemove, onSelection, basketTarget, onBasketTargetHandled, onBasket, onCook, onVerification, onLogin }: Props) {
+export function Commandes({ week, currentWeek, sessionVersion, basketChanges, draftBusy, onDraftMeal, onDraftProduct, onDraftRemove, initialOrderId, onSelection, onWeekSelect, basketTarget, onBasketTargetHandled, onBasket, onCook, onVerification, onLogin }: Props) {
   const [orders, setOrders] = useState<Order[]>([]);
-  const [selectedId, setSelectedId] = useState("");
+  const [selectedId, setSelectedId] = useState(initialOrderId);
   const [loading, setLoading] = useState(true);
   const [reload, setReload] = useState(0);
   const [detail, setDetail] = useState(false);
@@ -391,8 +393,9 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
         const { orders: list } = await response.json() as { orders: Order[] };
         if (controller.signal.aborted) return;
         setOrders(list);
-        setSelectedId(previous => list.some(item => item.id === previous) ? previous :
-          list.find(item => item.week === week && !item.purchase && !item.archive)?.id ?? list[0]?.id ?? "");
+        setSelectedId(previous => list.some(item => item.id === previous && item.week === week) ? previous :
+          list.find(item => item.week === week && !item.purchase && !item.archive)?.id ??
+          list.find(item => item.week === week)?.id ?? "");
       })
       .catch(() => { if (!controller.signal.aborted) setFeedback("Impossible de charger les commandes."); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
@@ -430,15 +433,17 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
     const target = orders.find(item => item.id === basketTarget);
     onBasketTargetHandled();
     if (!target) return;
+    onWeekSelect(target.week);
     setSelectedId(target.id);
     setDetail(true);
     setIssuesOnly(false);
     setShopping(Boolean(!target.archive && (target.auchanSentAt || target.transferPending || target.purchase)));
     scroll.current?.scrollTo(0, 0);
-  }, [basketTarget, loading, orders, onBasketTargetHandled]);
+  }, [basketTarget, loading, orders, onBasketTargetHandled, onWeekSelect]);
 
-  function select(id: string) {
-    setSelectedId(id); setDetail(true); setShopping(false); setStoreShopping(false); setIssuesOnly(false); setFeedback(""); setNotice("");
+  function select(order: Order) {
+    onWeekSelect(order.week);
+    setSelectedId(order.id); setDetail(true); setShopping(false); setStoreShopping(false); setIssuesOnly(false); setFeedback(""); setNotice("");
   }
 
   async function exchange(order: Order, action: Action, fields: Record<string, unknown> = {}) {
@@ -647,7 +652,10 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
       }) as { archiveId: string; origin?: Versioned; destination?: Versioned; target?: string } | null;
       if (!result) return;
       if (result.origin) onBasket(order.week, result.origin);
-      if (result.target && result.destination) onBasket(result.target, result.destination);
+      if (result.target && result.destination) {
+        onBasket(result.target, result.destination);
+        onWeekSelect(result.target);
+      }
       setSelectedId(result.target ? "semaine-" + result.target : result.archiveId);
       setOrderOperation(null);
       setShopping(false);
@@ -690,9 +698,29 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
   }
 
   if (loading) return <p className="empty" role="status">Chargement des commandes…</p>;
-  if (!selected) return <div className="surface order-box">{feedback ? <><p role="alert">{feedback}</p>
-    <button className="button" onClick={() => {setLoading(true); setFeedback(""); setReload(value => value + 1);}}>Réessayer</button></>
-    : <p>Aucune commande. Ajoute des menus ou des produits pour préparer tes courses.</p>}</div>;
+  const stateLabel = (order: Order) => order.archive ? order.archive.postponedTo ? "Reportée" : "Annulée"
+    : order.purchase ? "Achat confirmé" : order.auchanSentAt ? "Transmise" :
+    order.transferPending ? "À vérifier" : order.shoppingPlan ? "Liste prête" : "Brouillon";
+  const orderList = <section className="surface orders-list" tabIndex={0} aria-label="Commandes de la plus récente à la plus ancienne">
+    <ol>{orders.map(order => {
+      const value = estimate(order);
+      return <li key={order.id}><button className="order-list-button" type="button" onClick={() => select(order)}
+        aria-current={order.id === selectedId ? "true" : undefined} disabled={pending || draftBusy}>
+        <span className="order-list-week"><strong>{relativeWeekLabel(order.week, currentWeek)}</strong><span className="muted small">{weekLabel(order.week)}</span></span>
+        {order.menuEstimate && !order.shoppingPlan ? <DraftOrderPrices order={order} /> : <strong title={value.label}>{value.amount}</strong>}
+        <span className="muted small">{count(order.meals.length, "menu")} · {count(order.products.length, "produit en plus", "produits en plus")}</span>
+        <span className={order.purchase ? "order-state purchased" : "order-state"}>{stateLabel(order)}</span>
+      </button></li>;
+    })}</ol>
+  </section>;
+  if (!selected) return <div className="orders-layout" data-detail="false">
+    {orderList}
+    <section className="surface order-detail order-box" aria-label="Détail de la commande">
+      {feedback ? <><p role="alert">{feedback}</p>
+        <button className="button" onClick={() => {setLoading(true); setFeedback(""); setReload(value => value + 1);}}>Réessayer</button></>
+        : <p>Aucune commande pour la semaine du {weekLabel(week)}.</p>}
+    </section>
+  </div>;
 
   const plan = selected.shoppingPlan ?? (selected.purchase || selected.auchanSentAt ? makeShoppingPlan(selected) : undefined);
   const groceries = plan?.filter(line => !line.skipped) ?? [];
@@ -703,9 +731,7 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
   const issuesLabel = showIssues ? "Afficher toute la liste" : count(issues, "équivalent à résoudre", "équivalents à résoudre");
   const stage = selected.archive ? 4 : selected.purchase ? 3 : selected.auchanSentAt || selected.transferPending ? 2 : plan ? 1 : 0;
   const price = estimate(selected);
-  const stateLabel = (order: Order) => order.archive ? order.archive.postponedTo ? "Reportée" : "Annulée"
-    : order.purchase ? "Achat confirmé" : order.auchanSentAt ? "Transmise" :
-    order.transferPending ? "À vérifier" : order.shoppingPlan ? "Liste prête" : "Brouillon";
+
   const cartUrl = "https://www.auchan.fr/checkout/cart/";
 
   const targetOptions = Array.from({ length: 5 }, (_, index) => shiftWeek(currentWeek, index * 7))
@@ -739,18 +765,7 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
 
   return <>
     <div className="orders-layout" data-detail={detail ? "true" : "false"}>
-      <section className="surface orders-list" tabIndex={0} aria-label="Commandes de la plus récente à la plus ancienne">
-        <ol>{orders.map(order => {
-          const value = estimate(order);
-          return <li key={order.id}><button className="order-list-button" type="button" onClick={() => select(order.id)}
-            aria-current={order.id === selectedId ? "true" : undefined} disabled={pending}>
-            <span className="order-list-week"><strong>{relativeWeekLabel(order.week, currentWeek)}</strong><span className="muted small">{weekLabel(order.week)}</span></span>
-            {order.menuEstimate && !order.shoppingPlan ? <DraftOrderPrices order={order} /> : <strong title={value.label}>{value.amount}</strong>}
-            <span className="muted small">{count(order.meals.length, "menu")} · {count(order.products.length, "produit en plus", "produits en plus")}</span>
-            <span className={order.purchase ? "order-state purchased" : "order-state"}>{stateLabel(order)}</span>
-          </button></li>;
-        })}</ol>
-      </section>
+      {orderList}
       <section className="surface order-detail" aria-label="Détail de la commande">
         <header className="order-detail-top">
           <button type="button" className="text-button orders-back" onClick={() => setDetail(false)} disabled={pending}><ArrowLeft size={16} /> Commandes</button>

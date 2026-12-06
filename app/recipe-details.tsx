@@ -1,8 +1,10 @@
+import type { ReactNode } from "react";
 import { ingredientKey, ingredientsFor, quantity, recipeCategory, recipeCooking, type Meal } from "@/lib/domain";
 
-export function RecipeDetails({ meal, highlightedIngredient }: {
+export function RecipeDetails({ meal, highlightedIngredient, stepsContent }: {
   meal: Pick<Meal, "recipe" | "portions">;
   highlightedIngredient?: string;
+  stepsContent?: ReactNode;
 }) {
   const { recipe, portions } = meal;
   const cooking = recipeCooking(recipe);
@@ -16,7 +18,7 @@ export function RecipeDetails({ meal, highlightedIngredient }: {
       return <li key={key}>{key === highlightedIngredient ? <mark>{text}</mark> : text}</li>;
     })}</ul>
     <h3>Préparation</h3>
-    {recipe.steps?.length ? <ol>{recipe.steps.map((step, index) => <li key={index}>{step}</li>)}</ol>
-      : <p>Cette recette ne contient pas d’étapes de préparation.</p>}
+    {stepsContent ?? (recipe.steps?.length ? <ol>{recipe.steps.map((step, index) => <li key={index}>{step}</li>)}</ol>
+      : <p>Cette recette ne contient pas d’étapes de préparation.</p>)}
   </>;
 }

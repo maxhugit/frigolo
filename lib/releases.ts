@@ -1,5 +1,12 @@
 export const releases = [
   {
+    version: "0.3.14",
+    date: "6 décembre 2026",
+    changes: ["Planning À cuisiner sur dix jours, fiche recette plein écran et suivi des étapes.",
+      "Les repas réalisés restent dans le planning. Les repas non faits reviennent dans À planifier à J+2.",
+      "La semaine sélectionnée est conservée entre Commande, Produits et Menus."],
+  },
+  {
     version: "0.3.13",
     date: "6 décembre 2026",
     changes: ["Les commandes restent triées par semaine, de la plus récente à la plus ancienne, après confirmation d’un achat.",

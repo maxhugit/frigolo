@@ -201,12 +201,16 @@ export function ingredientsFor(meals: readonly Pick<Meal, "recipe" | "portions">
 export const euro = (cents: number) => new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(cents / 100);
 export const quantity = (amount: number) => new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 }).format(amount);
 
+const parisCalendar = new Intl.DateTimeFormat("en", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit" });
+
+export function dateInParis(now = new Date()) {
+  const parts = Object.fromEntries(parisCalendar.formatToParts(now).map(part => [part.type, part.value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
 export function mondayInParis(now = new Date()) {
-  const parts = new Intl.DateTimeFormat("en", { timeZone: "Europe/Paris", year: "numeric", month: "numeric", day: "numeric" }).formatToParts(now);
-  const number = (name: string) => Number(parts.find(part => part.type === name)?.value);
-  const date = new Date(Date.UTC(number("year"), number("month") - 1, number("day")));
-  date.setUTCDate(date.getUTCDate() - (date.getUTCDay() + 6) % 7);
-  return date.toISOString().slice(0, 10);
+  const date = dateInParis(now);
+  return shiftWeek(date, -((new Date(date + "T00:00:00Z").getUTCDay() + 6) % 7));
 }
 
 export function shiftWeek(week: string, days: number) {

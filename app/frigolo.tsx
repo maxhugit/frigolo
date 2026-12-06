@@ -10,6 +10,7 @@ import { cookingMethods, emptyBasket, euro, lowCalorieLimit, maxCustomMenusPerRe
 
 import { Commandes, type OrderBasketSelection } from "./commandes";
 import { BasketRow } from "./basket-row";
+import { CookingPlanner } from "./cooking-planner";
 import { RecipeDetails } from "./recipe-details";
 import { frigoloTabs, type FrigoloTab } from "@/lib/navigation";
 import { releases } from "@/lib/releases";
@@ -132,6 +133,7 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
   const [verificationBusy, setVerificationBusy] = useState(false);
   const [verificationError, setVerificationError] = useState("");
   const [cartOpen, setCartOpen] = useState(false);
+  const lastOrder = useRef<OrderBasketSelection | null>(null);
   const [orderSelection, setOrderSelection] = useState<OrderBasketSelection | null | undefined>();
   const [basketTarget, setBasketTarget] = useState<string | null>(null);
   const [orderWeek, setOrderWeek] = useState<string | null>(null);
@@ -339,7 +341,6 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
   const headerBasketLabel = headerBasketLocked
     ? `Panier verrouillé, ${headerBasketCount} éléments. ${headerOrder?.archive ? "Ouvrir le détail" : "Ouvrir la liste de courses"}`
     : `Panier, ${headerBasketCount} éléments`;
-  const toCook = basket.purchases.flatMap(purchase => purchase.meals.filter(meal => !meal.done).map(meal => ({ purchase, meal })));
   const weekly = weeklyMenus?.week === week ? weeklyMenus : null;
   const readyImages = new Set(weekly?.readyImages);
   const recipes = [...(weekly?.customRecipes ?? []), ...(weekly?.recipes ?? [])];
@@ -580,17 +581,24 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
     } catch { setVerificationError("Impossible de joindre Frigolo. Réessaie."); }
     finally { form.reset(); setVerificationBusy(false); }
   }
-  async function finishRecipe(purchaseId: string, mealId: string) {
-    const purchases = basket.purchases.map(purchase => purchase.id !== purchaseId ? purchase : {
-      ...purchase,
-      meals: purchase.meals.map(meal => meal.id === mealId ? { ...meal, done: true } : meal),
-    });
-    if (await save({ ...basket, purchases }, "Repas marqué comme réalisé.")) setRecipeDetail(null);
-  }
+  const selectOrderWeek = useCallback((target: string) => {
+    if (saving.current) return;
+    setOrderWeek(target);
+    if (target === week) return;
+    setStored(null); setWeek(target); setError(""); setNotice("");
+  }, [week]);
+  const handleOrderSelection = useCallback((selection: OrderBasketSelection | null) => {
+    if (selection) lastOrder.current = selection;
+    setOrderSelection(selection);
+  }, []);
   const openCooking = useCallback((target: string) => {
-    if (target !== week) { setStored(null); setWeek(target); }
+    selectOrderWeek(target);
     setError(""); setNotice(""); navigate("À cuisiner");
-  }, [navigate, week]);
+  }, [navigate, selectOrderWeek]);
+  const refreshBasketAfterCooking = useCallback(() => {
+    setRetry(value => value + 1);
+    setBasketChanges(value => value + 1);
+  }, []);
   const clearBasketTarget = useCallback(() => setBasketTarget(null), []);
   function openBasket() {
     if (headerBasketLocked) {
@@ -598,12 +606,7 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
       navigate("Commande");
       return;
     }
-    if (headerOrder) {
-      setOrderWeek(headerOrder.week);
-      if (headerOrder.week !== week) {
-        setStored(null); setWeek(headerOrder.week); setError(""); setNotice("");
-      }
-    }
+    if (headerOrder) selectOrderWeek(headerOrder.week);
     setError("");
     setRetry(value => value + 1);
     setCartOpen(true);
@@ -627,7 +630,7 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
     <header className="top"><div className="top-inner">
       <button className="brand" onClick={() => navigate("Menus")}><Image src="/icon-192.png?v=2" width={39} height={39} alt="" unoptimized />Frigolo</button>
       <div className="header-controls">
-        {page !== "Commande" && <div className="week-controls">
+        {page !== "Commande" && page !== "À cuisiner" && <div className="week-controls">
           <button className="icon-button" disabled={pending || week <= currentWeek} aria-label="Semaine précédente" onClick={() => changeWeek(shiftWeek(week, -7))}><ChevronLeft size={17} /></button>
           <button type="button" className="week-display" aria-label="Revenir à cette semaine" title="Revenir à cette semaine"
             disabled={pending || week === currentWeek} onClick={() => changeWeek(currentWeek)}>
@@ -768,26 +771,10 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
 
         {page === "Commande" && <Commandes week={week} currentWeek={currentWeek} sessionVersion={catalogueRetry} basketChanges={basketChanges}
           draftBusy={pending} onDraftMeal={editMeal} onDraftProduct={editProduct} onDraftRemove={removeBasketItem}
-          onSelection={setOrderSelection} basketTarget={basketTarget} onBasketTargetHandled={clearBasketTarget}
+          initialOrderId={lastOrder.current?.week === week ? lastOrder.current.id : ""}
+          onSelection={handleOrderSelection} onWeekSelect={selectOrderWeek} basketTarget={basketTarget} onBasketTargetHandled={clearBasketTarget}
           onBasket={handleOrderBasket} onCook={openCooking} onLogin={handleOrderLogin} onVerification={handleOrderVerification} />}
-        {page === "À cuisiner" && <>
-          <div className="surface order-box">
-            <h2>Repas à faire</h2>
-            {!toCook.length && <p className="muted">{basket.purchases.length ? "Tous les repas de cette semaine ont été réalisés." : "Confirme d’abord un achat dans l’onglet Commande."}</p>}
-            {toCook.length > 0 && <ul>{toCook.map(({ purchase, meal }) =>
-              <li key={purchase.id + meal.id}>
-                <button className="text-button recipe-link" onClick={() => setRecipeDetail(meal)}>{meal.recipe.title}<span className="muted small">{meal.moment} · {meal.portions} portions</span></button>
-                <label className="done-check"><input type="checkbox" checked={false} disabled={busy} onChange={() => void finishRecipe(purchase.id, meal.id)} aria-label={`Marquer ${meal.recipe.title} comme réalisé`} /> Réalisé</label>
-              </li>)}</ul>}
-          </div>
-          {basket.purchases.some(purchase => purchase.products.length || purchase.ingredientProducts.length) && <details className="surface order-box">
-            <summary>Produits achetés</summary>
-            {basket.purchases.filter(purchase => purchase.products.length || purchase.ingredientProducts.length).map(purchase => <div key={purchase.id}>
-              <h3>{new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeZone: "Europe/Paris" }).format(new Date(purchase.date))}</h3>
-              <ul>{[...purchase.products, ...purchase.ingredientProducts.map(item => item.product)].map((product, index) => <li key={product.id + index}><span>{product.name} · {product.format}</span><strong>× {product.units}</strong></li>)}</ul>
-            </div>)}
-          </details>}
-        </>}
+        {page === "À cuisiner" && <CookingPlanner onChange={refreshBasketAfterCooking} />}
       </section>
       </div>
     </main>
@@ -864,12 +851,6 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
     {recipeDetail && <Modal title={recipeDetail.recipe.title} onClose={() => setRecipeDetail(null)}>
       <div className="recipe-detail">
         <RecipeDetails meal={recipeDetail} />
-        {(() => {
-          const mealId = recipeDetail.id;
-          if (!mealId) return null;
-          const purchase = basket.purchases.find(item => item.meals.some(meal => meal.id === mealId && !meal.done));
-          return purchase && <button className="button primary full" disabled={busy} onClick={() => void finishRecipe(purchase.id, mealId)}><Check size={17} /> Marquer comme réalisé</button>;
-        })()}
       </div>
     </Modal>}
     {cartOpen && !sourceBasketLocked && <Modal title="Panier de la semaine" className="cart-dialog" onClose={() => setCartOpen(false)}>

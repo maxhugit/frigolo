@@ -372,3 +372,78 @@ dialog::backdrop{background:var(--scrim)}
   .admin-top .button{font-size:.77rem;gap:4px;padding-inline:6px}
   .admin-top .button svg{flex:none}
 }
+
+.cooking-planner{display:grid;gap:14px;min-width:0}
+.cooking-toolbar,.cooking-controls,.cooking-view-switch{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cooking-toolbar{justify-content:space-between}
+.cooking-toolbar h1{font-size:clamp(1.45rem,3vw,2rem);margin:0}
+.cooking-view-switch [aria-pressed=true]{background:var(--soft);color:var(--accent)}
+.cooking-desktop{display:grid;gap:5px;min-width:0}
+.cooking-scroll{min-width:0;max-width:100%;overflow-x:auto;border:1px solid var(--border);border-radius:10px;background:var(--paper)}
+.cooking-grid{border-collapse:separate;border-spacing:0;width:100%;min-width:1120px;table-layout:fixed}
+.cooking-grid th,.cooking-grid td{border-block-end:1px solid var(--border);border-inline-end:1px solid var(--border)}
+.cooking-grid tr:last-child td,.cooking-grid tbody tr:last-child th{border-block-end:0}
+.cooking-grid :is(th,td):last-child{border-inline-end:0}
+.cooking-grid thead th{padding:7px 4px;font-size:.81rem;text-transform:capitalize;background:var(--bg)}
+.cooking-grid thead small{display:block;color:var(--muted);font-weight:500;font-size:.76rem}
+.cooking-grid thead th[data-today]{background:var(--soft);color:var(--accent)}
+.cooking-grid :is(thead,tbody) th:first-child{width:63px;position:sticky;left:0;background:var(--paper);z-index:1}
+.cooking-grid tbody th{font-size:.77rem;color:var(--muted)}
+.cooking-grid tbody th svg{display:block;margin:auto auto 4px}
+.cooking-grid td{height:104px;vertical-align:top;padding:4px}
+.cooking-grid td[data-over]{background:var(--soft)}
+.cooking-grid td .cooking-add{width:100%;height:100%;min-height:84px;border:1px dashed transparent;color:var(--muted);background:transparent}
+.cooking-grid td .cooking-add:hover{border-color:var(--accent);background:var(--soft)}
+.cooking-photo{display:grid;place-items:center;position:relative;overflow:hidden;border-radius:6px;background:var(--bg);color:var(--muted)}
+.cooking-photo img{width:100%;height:100%;object-fit:cover}
+.cooking-watermark{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;color:#b8ffc7;opacity:.92}
+.cooking-watermark svg{width:36px;height:36px;stroke-width:3;filter:drop-shadow(0 1px 3px #0f381e)}
+.cooking-tile,.cooking-card{min-width:0;background:var(--paper);border:1px solid var(--border);border-radius:8px}
+.cooking-tile{overflow:hidden;margin-bottom:3px}
+:is(.cooking-tile,.cooking-card)[draggable=true]{cursor:grab}
+.cooking-card{display:flex;align-items:center;gap:6px;padding:4px}
+.cooking-card-recipe{color:inherit;min-width:0;flex:1;background:transparent;border:0;text-align:left;display:flex;align-items:center;gap:8px;padding:0}
+.cooking-card-recipe:hover{background:var(--soft)}
+.cooking-card-recipe strong{font-size:.83rem;overflow-wrap:anywhere;line-height:1.2}
+.cooking-card-recipe small{display:block;font-size:.73rem}
+.cooking-card .cooking-photo{width:62px;height:49px;flex:none}
+.cooking-card-action{font-size:.78rem}
+.cooking-card .cooking-done{flex:none;padding-inline:4px}
+.cooking-done{color:var(--success);display:inline-flex;align-items:center;gap:4px}
+.cooking-tile .cooking-card-recipe{display:grid;align-content:start;width:100%;gap:3px}
+.cooking-tile .cooking-photo{width:100%;height:48px;border-radius:0}
+.cooking-tile .cooking-card-recipe>span:last-child{padding:1px 4px 4px}
+.cooking-tile .cooking-card-recipe strong{font-size:.75rem}
+.cooking-period{padding:9px;display:grid;gap:6px}
+.cooking-period h2,.cooking-unscheduled h2{margin:0;font:700 1rem system-ui;display:flex;align-items:center;gap:6px}
+.cooking-period h2{color:var(--accent)}
+.cooking-period .cooking-add{justify-self:start}
+.cooking-unscheduled{display:grid;gap:6px}
+.cooking-tray{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.cooking-day{display:grid;gap:7px}
+.cooking-day.cooking-mobile{display:none}
+.cooking-day-navigation{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px}
+.cooking-fullscreen{position:fixed;inset:0;width:100%;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;border-radius:0;overflow:hidden}
+.cooking-fullscreen[open]{display:flex;flex-direction:column}
+.cooking-screen-header,.cooking-screen-actions{flex:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px clamp(12px,4vw,36px);background:var(--paper)}
+.cooking-screen-header{border-bottom:1px solid var(--border)}
+.cooking-screen-actions{border-top:1px solid var(--border);padding-bottom:max(10px,env(safe-area-inset-bottom))}
+.cooking-screen-scroll{min-height:0;flex:1;overflow:auto;overscroll-behavior:contain}
+.cooking-screen-content{margin:auto;max-width:1120px;padding:14px clamp(12px,4vw,30px);display:grid;gap:11px}
+.cooking-screen-content h1{margin:0;font-size:clamp(1.35rem,4vw,2.1rem)}
+.cooking-screen-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:18px;align-items:start}
+.cooking-screen-photo .cooking-photo{aspect-ratio:3/2}
+.cooking-screen-photo .cooking-watermark svg{width:85px;height:85px}
+.recipe-detail .cooking-steps{list-style:none;padding:0}
+.cooking-steps label{display:flex;gap:8px;align-items:flex-start;padding:8px;border:1px solid var(--border);border-radius:7px;min-height:44px}
+.cooking-steps input{flex:none;min-height:0;margin-top:3px}
+.cooking-steps label:has(:checked){background:var(--soft)}
+.cooking-steps label:has(:checked) span{text-decoration:line-through;color:var(--muted)}
+@media(max-width:740px){
+  .cooking-desktop,.cooking-view-switch{display:none}
+  .cooking-day.cooking-mobile{display:grid}
+  .cooking-tray,.cooking-screen-columns{grid-template-columns:1fr}
+  .cooking-screen-columns{gap:9px}
+  .cooking-screen-photo .cooking-photo{aspect-ratio:auto;height:clamp(90px,18dvh,145px)}
+  .cooking-screen-actions .button{font-size:.79rem;min-height:44px}
+}
