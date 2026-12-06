@@ -4,8 +4,8 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import Image from "next/image";
 import { ArrowDownToLine, ArrowRight, BookOpen, CalendarDays, Check, ChevronLeft, ChevronRight, Plus, Search, ShoppingBag, ShoppingBasket, Sparkles, Utensils, X } from "lucide-react";
 import { z } from "zod";
-import { sampleProducts, suggestions } from "@/lib/catalogue";
-import { emptyBasket, euro, ingredientsFor, mondayInParis, moments, quantity, recipeSchema, relativeWeekLabel, shiftWeek, weekLabel, type Basket, type Meal, type Moment, type Product, type Suggestion, type Versioned } from "@/lib/domain";
+import { sampleProducts } from "@/lib/catalogue";
+import { emptyBasket, euro, ingredientsFor, mondayInParis, moments, quantity, recipeSchema, relativeWeekLabel, shiftWeek, weeklyMenuCount, weekLabel, type Basket, type Meal, type Moment, type Product, type Suggestion, type Versioned } from "@/lib/domain";
 
 type PageName = "Menus" | "Produits" | "Commande" | "À cuisiner";
 
@@ -69,7 +69,9 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
   const [vegetarian, setVegetarian] = useState(false);
   const [search, setSearch] = useState("");
   const [imported, setImported] = useState<Suggestion[]>([]);
-  const [generated, setGenerated] = useState<Suggestion[]>([]);
+  const [generated, setGenerated] = useState<Record<string, Suggestion[]>>({});
+  const [weeklyMenus, setWeeklyMenus] = useState<{ week: string; recipes: Suggestion[]; enabled: boolean } | null>(null);
+  const [weeklyError, setWeeklyError] = useState(false);
   const [exclusions, setExclusions] = useState("");
   const [generating, setGenerating] = useState(false);
   const [generationError, setGenerationError] = useState("");
@@ -114,13 +116,41 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
     return () => controller.abort();
   }, [week, retry]);
 
+  const preparingWeek = week === currentWeek || week === shiftWeek(currentWeek, 7);
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    setWeeklyError(false);
+    async function refresh() {
+      try {
+        const response = await fetch(`/api/suggestions?week=${encodeURIComponent(week)}`, { signal: controller.signal });
+        if (!response.ok) throw Error();
+        const { recipes, enabled } = z.object({
+          recipes: z.array(recipeSchema).max(weeklyMenuCount),
+          enabled: z.boolean(),
+        }).parse(await response.json());
+        if (controller.signal.aborted) return;
+        setWeeklyMenus({ week, recipes, enabled });
+        setWeeklyError(false);
+        if (preparingWeek && enabled && recipes.length < weeklyMenuCount) timer = setTimeout(refresh, 15000);
+      } catch {
+        if (controller.signal.aborted) return;
+        setWeeklyError(true);
+        timer = setTimeout(refresh, 15000);
+      }
+    }
+    void refresh();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [week, preparingWeek]);
+
   const basket = stored?.basket ?? emptyBasket();
   const busy = pending || !stored;
   const count = basket.meals.length + basket.products.reduce((total, item) => total + item.units, 0);
   const ingredients = ingredientsFor(basket.meals);
   const toCook = basket.purchases.flatMap(purchase => purchase.meals.filter(meal => !meal.done).map(meal => ({ purchase, meal })));
   const sampleTotal = basket.products.reduce((sum, product) => sum + (product.cents ?? 0) * product.units, 0);
-  const visibleRecipes = [...generated, ...imported, ...suggestions].filter(recipe =>
+  const weekly = weeklyMenus?.week === week ? weeklyMenus : null;
+  const visibleRecipes = [...(generated[week] ?? []), ...imported, ...(weekly?.recipes ?? [])].filter(recipe =>
     (moment === "Tous" || moment === recipe.moment) &&
     (!calories || recipe.calories !== null && recipe.calories <= Number(calories)) &&
     (!time || recipe.minutes <= Number(time)) && (!vegetarian || recipe.vegetarian)
@@ -185,7 +215,7 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
       const value = await result.json();
       if (!result.ok) throw Error(value.error || "La génération a échoué.");
       const recipes = z.array(recipeSchema).min(1).max(3).parse(value.recipes);
-      setGenerated(items => [...recipes, ...items].slice(0, 30));
+      setGenerated(items => ({ ...items, [week]: [...recipes, ...(items[week] ?? [])].slice(0, 30) }));
       setDialog(null); setNotice(`${recipes.length} suggestion(s) ajoutée(s). Les calories générées sont estimées.`);
     } catch (reason) {
       setGenerationError(reason instanceof Error ? reason.message : "La génération a échoué.");
@@ -285,6 +315,10 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
               <label className="veg"><input type="checkbox" checked={vegetarian} onChange={event => setVegetarian(event.target.checked)} /> Végétarien</label>
             </div>
           </div>
+          {weeklyError && <p className="error" role="status">Impossible de charger les suggestions. Nouvelle tentative dans quelques instants.</p>}
+          {weekly?.enabled && preparingWeek && weekly.recipes.length < weeklyMenuCount && <p className="muted small" role="status">
+            Préparation des suggestions de la semaine ({weekly.recipes.length}/{weeklyMenuCount}).
+          </p>}
           <div className="cards">
             {visibleRecipes.map((recipe, i) => <article className="surface card" key={recipe.title + i}>
               {recipe.image ? <Image className="recipe-image" src={recipe.image} width={420} height={420} alt={recipe.title} /> : <div className="recipe-fallback"><Utensils size={24} /></div>}
@@ -294,7 +328,8 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
               </div>
             </article>)}
           </div>
-          {!visibleRecipes.length && <p className="empty">Aucun menu ne correspond à ces filtres.</p>}
+          {!visibleRecipes.length && weekly && (!weekly.enabled || !preparingWeek || weekly.recipes.length > 0) &&
+            <p className="empty">{(moment !== "Tous" || calories || time || vegetarian) ? "Aucun menu ne correspond à ces filtres." : "Aucune suggestion pour cette semaine."}</p>}
         </>}
 
         {page === "Produits" && <>
@@ -394,7 +429,7 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
     {dialog === "import" && <Modal title="Importer des recettes" onClose={() => setDialog(null)}>
       <form className="dialog-form" onSubmit={importRecipes}>
         <label>Recettes au format JSON<textarea value={importText} onChange={event => setImportText(event.target.value)} rows={7} required maxLength={100000} /></label>
-        <details><summary>Voir un exemple de format</summary><pre>{JSON.stringify(recipeSchema.parse(suggestions[0]), null, 2)}</pre></details>
+        <details><summary>Format attendu</summary><p className="muted small">Champs requis : title, moment (Matin, Midi ou Soir), minutes, calories (nombre ou null), vegetarian (booléen) et ingredients (liste avec name, quantity et unit). Les unités acceptées sont g, ml et pièce. Le champ steps peut contenir la liste des étapes.</p></details>
         {formError && <p role="alert" className="error">{formError}</p>}
         <button className="button primary full">Importer</button>
       </form>
