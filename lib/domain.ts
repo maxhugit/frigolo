@@ -96,6 +96,19 @@ export const shoppingPlanSchema = z.array(shoppingEditsSchema.extend({
 export type ShoppingLine = z.infer<typeof shoppingPlanSchema>[number];
 export type OrderOfferStatus = "available" | "unmatched" | "unavailable" | "unverified";
 export type OrderOfferCheck = { status: OrderOfferStatus; product?: Product };
+export type OrderOfferProposal = {
+  reason: "replacement" | "saving" | "closer" | "price";
+  product: Product;
+  previousTotal?: number;
+  currentTotal?: number;
+  previousAmount?: number;
+  proposedAmount?: number;
+};
+export type OrderOfferReview = {
+  observation?: "unavailable" | "restored";
+  proposal?: OrderOfferProposal;
+  incomplete?: boolean;
+};
 const purchaseSchema = z.object({
   id: z.uuid(),
   date: z.iso.datetime(),

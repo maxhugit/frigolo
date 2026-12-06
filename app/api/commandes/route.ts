@@ -6,7 +6,7 @@ import { auchanConfig, AuchanVerificationError, searchAuchan } from "@/lib/aucha
 import { transmitAuchan } from "@/lib/auchan-cart";
 import { beginTransfer, endTransfer, pendingTransfer, recordTransfer, transferIsActive } from "@/lib/order-transfer-state";
 import { makeShoppingPlan, selectPackage } from "@/lib/shopping-plan";
-import { offerCheckLifetime, readOfferChecks, recordOfferChecks, verifyShoppingOffers } from "@/lib/order-catalogue";
+import { offerCheckLifetime, readOfferChecks, recordOfferChecks, reviewShoppingOffers, verifyShoppingOffers } from "@/lib/order-catalogue";
 import { withOfferPresentation } from "@/lib/pack-contents";
 
 export const runtime = "nodejs";
@@ -14,10 +14,11 @@ const headers = { "Cache-Control": "no-store" };
 const lineKey = z.string().min(1).max(240);
 const requestSchema = z.object({
   week: mondaySchema, revision: z.number().int().positive(),
-  action: z.enum(["prepare", "suggest", "verify", "edit", "purchase", "send"]),
+  action: z.enum(["prepare", "suggest", "verify", "review", "apply_review", "edit", "purchase", "send"]),
   channel: z.enum(["auchan", "store"]).optional(),
   totalCents: z.number().int().min(0).max(10_000_000).nullable().optional(),
   keys: z.array(lineKey).min(1).max(3).optional(),
+  approved: z.array(lineKey).min(1).max(480).optional(),
   selection: shoppingEditsSchema.extend({ key: lineKey }).optional(),
   confirmation: z.string().regex(/^[0-9a-f]{64}$/).optional(),
 });
@@ -90,14 +91,15 @@ function activeLines(plan: ShoppingLine[]) {
 export async function POST(request: Request) {
   if (!request.headers.get("content-type")?.startsWith("application/json") ||
       request.headers.get("sec-fetch-site") === "cross-site") return error("Requête invalide.");
-  if (Number(request.headers.get("content-length")) > 8192) return error("Requête trop longue.", 413);
+  if (Number(request.headers.get("content-length")) > 130000) return error("Requête trop longue.", 413);
   const raw = await request.text();
-  if (raw.length > 8192) return error("Requête trop longue.", 413);
+  if (raw.length > 130000) return error("Requête trop longue.", 413);
   let input;
   try { input = JSON.parse(raw); } catch { return error("Requête invalide."); }
   const parsed = requestSchema.safeParse(input);
   if (!parsed.success) return error("Commande invalide.");
-  const { week, revision, action, channel, totalCents, selection, keys, confirmation } = parsed.data;
+  const { week, revision, action, channel, totalCents, selection, keys, approved, confirmation } = parsed.data;
+  if (action !== "apply_review" && raw.length > 8192) return error("Requête trop longue.", 413);
   const row = db().prepare("SELECT content, revision FROM baskets WHERE week = ?").get(week);
   if (!row || Number(row.revision) !== revision) return error("La commande a changé. Elle va être actualisée.", 409);
   const basket = basketSchema.parse(JSON.parse(String(row.content)));
@@ -149,13 +151,42 @@ export async function POST(request: Request) {
     }
     if (basket.auchanSentAt) return error("Cette liste a déjà été transférée. Ouvre le panier Auchan pour la vérifier.", 409);
     const lines = activeLines(plan);
-    if (action === "verify") {
+    if (action === "verify" || action === "review") {
       if (!keys) return error("La sélection à vérifier est vide.");
-      const results = await verifyShoppingOffers(lines.filter(line => keys.includes(line.key)), readOfferChecks(week), request.signal);
+      const selectedLines = lines.filter(line => keys.includes(line.key));
+      const saved = readOfferChecks(week);
+      const review = action === "review" ? await reviewShoppingOffers(selectedLines, saved, request.signal) : null;
+      const results = review ? review.map(({ key, check }) => [key, check] as const) :
+        (await verifyShoppingOffers(selectedLines, saved, request.signal)).map(([key, check]) => {
+          const previous = saved.get(key);
+          const sameProduct = check.product?.id === previous?.product?.id &&
+            check.product?.auchanOffer?.offerId === previous?.product?.auchanOffer?.offerId;
+          return [key, { ...check, reviewedStatus: sameProduct ? previous?.reviewedStatus : undefined }] as const;
+        });
       const latest = db().prepare("SELECT revision FROM baskets WHERE week = ?").get(week);
-      if (Number(latest?.revision) !== revision) return error("La commande a changé. Elle va être actualisée.", 409);
+      if (Number(latest?.revision) !== revision || locked(basket, week)) return error("La commande a changé. Elle va être actualisée.", 409);
       recordOfferChecks(week, revision, results);
-      return Response.json({ checks: Object.fromEntries(results) }, { headers });
+      return Response.json({
+        checks: Object.fromEntries(results.map(([key, { status, product }]) => [key, { status, product }])),
+        reviews: review && Object.fromEntries(review.map(({ key, review: result }) => [key, result])),
+      }, { headers });
+    }
+    if (action === "apply_review") {
+      if (!approved) return error("Choisis les changements à appliquer.");
+      const selected = new Set(approved);
+      const saved = readOfferChecks(week);
+      const available = new Map<string, NonNullable<ShoppingLine["product"]>>();
+      for (const line of lines) {
+        if (!selected.has(line.key)) continue;
+        const check = saved.get(line.key);
+        if (!check?.proposal || check.revision !== revision || Date.now() - check.checkedAt > offerCheckLifetime) {
+          return error("Les offres ont changé ou la vérification a expiré. Relance la vérification.", 409);
+        }
+        available.set(line.key, check.proposal.product);
+      }
+      if (available.size !== selected.size) return error("Certains changements ne correspondent plus à cette liste.", 409);
+      return write(week, revision, { ...basket, shoppingPlan: plan.map(line =>
+        available.has(line.key) ? { ...line, product: available.get(line.key)!, saving: undefined } : line) });
     }
     if (!lines.length || lines.some(line => !line.product || !line.product.id.startsWith("auchan-"))) {
       return error("Associe les lignes restantes à un produit Auchan ou retire-les de la liste à acheter.");

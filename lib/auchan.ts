@@ -45,6 +45,13 @@ function unitPriceFromFormat(cents: number | null, format: string) {
   return `${amount} €/${unit === "kg" || unit === "g" ? "kg" : "L"}`;
 }
 
+function priceCents(display: string, amount?: string, currency?: string) {
+  const parsed = display.replace(/\s/g, "").match(/^(\d+)[,.](\d{2})€/);
+  const cents = parsed ? Number(parsed[1]) * 100 + Number(parsed[2])
+    : currency === "EUR" && amount && /^\d+(?:\.\d{1,2})?$/.test(amount) ? Math.round(Number(amount) * 100) : null;
+  return cents != null && cents <= 100_000 ? cents : null;
+}
+
 export function parseAuchanPage(html: string, sellerId: string) {
   const $ = load(html);
   const products = new Map<string, ProductListing>();
@@ -66,11 +73,8 @@ export function parseAuchanPage(html: string, sellerId: string) {
     const seller = article.find(".product-thumbnail__marketplace-label-link, .product-thumbnail__seller-label .bolder")
       .first().text().replace(/\s+/g, " ").trim();
     const price = article.find(".product-thumbnail__price").first();
-    const displayedPrice = price.find(".product-price").first().text().replace(/\s/g, "").match(/^(\d+)[,.](\d{2})€/);
-    const amount = price.find('meta[itemprop="price"]').attr("content");
-    const currency = price.find('meta[itemprop="priceCurrency"]').attr("content");
-    const cents = displayedPrice ? Number(displayedPrice[1]) * 100 + Number(displayedPrice[2])
-      : currency === "EUR" && amount && /^\d+(?:\.\d{1,2})?$/.test(amount) ? Math.round(Number(amount) * 100) : null;
+    const cents = priceCents(price.find(".product-price").first().text(),
+      price.find('meta[itemprop="price"]').attr("content"), price.find('meta[itemprop="priceCurrency"]').attr("content"));
     const attributes = article.find(".product-attribute")
       .toArray().map(element => $(element).text().replace(/\s+/g, " ").trim()).filter(Boolean);
     const format = attributes[0] ?? "";
@@ -92,7 +96,7 @@ export function parseAuchanPage(html: string, sellerId: string) {
       ? { productId, offerId, sellerId: offerSeller, sellerType: online ? "ONLINE" as const : "GROCERY" as const, path }
       : undefined;
     products.set(id, { id, name: name.slice(0, 100), format: (format || "Format non renseigné").slice(0, 60), units: 1,
-      cents: cents != null && cents <= 100_000 ? cents : null,
+      cents,
       unitPrice: unitPrice?.replace(/\s+/g, " ") ?? unitPriceFromFormat(cents, format),
       image,
       packContents,
@@ -136,7 +140,10 @@ export async function offerOnProductPage(product: Product, cookie: string, signa
     .toArray().map(element => $(element).text());
   const packContents = activeOffer.length
     ? readPackContents(...attributes, $('meta[property="og:title"]').attr("content")) ?? product.packContents : product.packContents;
-  return { available, image, packContents };
+  const price = activeOffer.find(".offer-selector__price-container").first();
+  const cents = priceCents(price.find(".product-price").first().text(),
+    price.find('meta[itemprop="price"]').attr("content"), price.find('meta[itemprop="priceCurrency"]').attr("content"));
+  return { available, image, packContents, cents };
 }
 
 async function cookieFrom(path: string | undefined) {

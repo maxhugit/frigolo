@@ -1,5 +1,10 @@
 export const releases = [
   {
+    version: "0.3.7",
+    date: "6 décembre 2026",
+    changes: ["Rapport Auchan avec changements de prix, offres introuvables et équivalents à approuver. Étape Courses raccourcie."],
+  },
+  {
     version: "0.3.6",
     date: "6 décembre 2026",
     changes: [

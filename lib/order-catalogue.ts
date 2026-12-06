@@ -1,21 +1,23 @@
 import { auchanConfig, auchanSession, AuchanVerificationError, offerOnProductPage, searchAuchan } from "./auchan";
 import { db } from "./database";
-import type { OrderOfferCheck, Product, ShoppingLine } from "./domain";
+import type { OrderOfferCheck, OrderOfferProposal, OrderOfferReview, OrderOfferStatus, Product, ShoppingLine } from "./domain";
+import { compareShoppingOffer } from "./shopping-plan";
 
 export const offerCheckLifetime = 10 * 60 * 1000;
-type StoredCheck = OrderOfferCheck & { revision: number; checkedAt: number };
+type CheckedOffer = OrderOfferCheck & { reviewedStatus?: OrderOfferStatus; proposal?: OrderOfferProposal };
+type StoredCheck = CheckedOffer & { revision: number; checkedAt: number };
 
 export function readOfferChecks(week: string) {
   const rows = db().prepare("SELECT line_key, revision, checked_at, content FROM order_offer_checks WHERE week = ?").all(week);
   const checks = new Map<string, StoredCheck>();
   for (const row of rows) {
-    checks.set(String(row.line_key), { ...JSON.parse(String(row.content)) as OrderOfferCheck,
+    checks.set(String(row.line_key), { ...JSON.parse(String(row.content)) as CheckedOffer,
       revision: Number(row.revision), checkedAt: Number(row.checked_at) });
   }
   return checks;
 }
 
-export function recordOfferChecks(week: string, revision: number, results: [string, OrderOfferCheck][]) {
+export function recordOfferChecks(week: string, revision: number, results: ReadonlyArray<readonly [string, CheckedOffer]>) {
   const statement = db().prepare(`INSERT INTO order_offer_checks (week, line_key, revision, checked_at, content)
     SELECT week, ?, revision, ?, ? FROM baskets WHERE week = ? AND revision = ?
     ON CONFLICT(week,line_key) DO UPDATE SET revision=excluded.revision, checked_at=excluded.checked_at, content=excluded.content`);
@@ -43,7 +45,7 @@ export async function verifyShoppingOffers(lines: ShoppingLine[], saved: Map<str
       if (known.auchanOffer?.path) {
         const page = await offerOnProductPage(known, cookie, now);
         if (page) return [line.key, { status: page.available ? "available" : "unavailable",
-          product: { ...known, image: page.image ?? known.image, packContents: page.packContents ?? known.packContents } }];
+          product: { ...known, cents: page.cents ?? null, image: page.image ?? known.image, packContents: page.packContents ?? known.packContents } }];
       }
       const queries = [...new Set([product.name, line.label, product.name.split(/\s+/).slice(0, 4).join(" ")])]
         .filter(query => query.length >= 2);
@@ -69,5 +71,35 @@ export async function verifyShoppingOffers(lines: ShoppingLine[], saved: Map<str
       if (reason instanceof AuchanVerificationError) throw reason;
       return [line.key, { status: "unverified", product: known }];
     }
+  }));
+}
+
+export async function reviewShoppingOffers(lines: ShoppingLine[], saved: Map<string, StoredCheck>, signal: AbortSignal) {
+  const config = auchanConfig();
+  if (!config) throw Error("Le catalogue Auchan n’est pas configuré.");
+  const checks = new Map(await verifyShoppingOffers(lines, saved, signal));
+  return Promise.all(lines.map(async line => {
+    const check = checks.get(line.key)!;
+    const previous = saved.get(line.key);
+    const previousStatus = line.product && previous?.product && sameOffer(line.product, previous.product) ? previous.reviewedStatus : undefined;
+    const review: OrderOfferReview = {};
+    if (check.status === "unavailable" && previousStatus !== "unavailable") review.observation = "unavailable";
+    if (check.status === "available" && previousStatus === "unavailable") review.observation = "restored";
+    if (check.status === "unverified") review.incomplete = true;
+    if (line.label.length >= 2 && check.status !== "unverified") {
+      try {
+        const listing = await searchAuchan(config, line.label.slice(0, 100), 1, signal, "relevance");
+        review.proposal = compareShoppingOffer(line, check, listing.products);
+      } catch (reason) {
+        if (reason instanceof AuchanVerificationError) throw reason;
+        review.incomplete = true;
+        review.proposal = compareShoppingOffer(line, check, []);
+      }
+    }
+    return {
+      key: line.key,
+      check: { ...check, reviewedStatus: check.status === "unverified" ? previousStatus : check.status, proposal: review.proposal },
+      review,
+    };
   }));
 }
