@@ -1,0 +1,11 @@
+services:
+  frigolo:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${FRIGOLO_BIND:-127.0.0.1}:3000:3000"
+    volumes:
+      - frigolo-data:/app/data
+
+volumes:
+  frigolo-data:

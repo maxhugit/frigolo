@@ -1,0 +1,86 @@
+import { z } from "zod";
+
+export const moments = ["Matin", "Midi", "Soir"] as const;
+export type Moment = typeof moments[number];
+
+export const recipeSchema = z.object({
+  title: z.string().trim().min(1).max(100),
+  moment: z.enum(moments),
+  minutes: z.number().int().min(1).max(600),
+  calories: z.number().int().min(1).max(5000).nullable(),
+  vegetarian: z.boolean(),
+  ingredients: z.array(z.object({
+    name: z.string().trim().min(1).max(80),
+    quantity: z.number().positive().max(10000),
+    unit: z.enum(["g", "ml", "pièce"]),
+  })).min(1).max(25),
+  steps: z.array(z.string().trim().min(1).max(500)).max(15).optional(),
+});
+export type Recipe = z.infer<typeof recipeSchema>;
+export type Suggestion = Recipe & { image?: string };
+
+const productSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  format: z.string().trim().min(1).max(60),
+  units: z.number().int().min(1).max(99),
+  cents: z.number().int().min(0).max(100000).nullable(),
+});
+
+const mealSchema = z.object({
+  id: z.uuid(),
+  recipe: recipeSchema,
+  moment: z.enum(moments),
+  portions: z.number().int().min(1).max(20),
+});
+const lineSchema = productSchema.extend({ id: z.string().min(1).max(100) });
+const purchaseSchema = z.object({
+  id: z.uuid(),
+  date: z.iso.datetime(),
+  meals: z.array(mealSchema.extend({ done: z.boolean() })).max(60),
+  products: z.array(lineSchema).max(80),
+});
+export const basketSchema = z.object({
+  meals: z.array(mealSchema).max(60),
+  products: z.array(lineSchema).max(80),
+  validated: z.boolean(),
+  purchases: z.array(purchaseSchema).max(30).default([]),
+});
+export type Basket = z.infer<typeof basketSchema>;
+export type Meal = Basket["meals"][number];
+export type Product = Basket["products"][number];
+export type Versioned = { basket: Basket; revision: number };
+export const emptyBasket = (): Basket => ({ meals: [], products: [], validated: false, purchases: [] });
+
+export function ingredientsFor(meals: Meal[]) {
+  const totals = new Map<string, Recipe["ingredients"][number]>();
+  for (const { recipe, portions } of meals) {
+    for (const ingredient of recipe.ingredients) {
+      const key = ingredient.name.normalize("NFC").toLocaleLowerCase("fr") + "|" + ingredient.unit;
+      const previous = totals.get(key);
+      totals.set(key, { ...ingredient, quantity: (previous?.quantity ?? 0) + ingredient.quantity * portions });
+    }
+  }
+  return [...totals.values()].sort((a, b) => a.name.localeCompare(b.name, "fr"));
+}
+
+export const euro = (cents: number) => new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(cents / 100);
+export const quantity = (amount: number) => new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 }).format(amount);
+
+export function mondayInParis(now = new Date()) {
+  const parts = new Intl.DateTimeFormat("en", { timeZone: "Europe/Paris", year: "numeric", month: "numeric", day: "numeric" }).formatToParts(now);
+  const number = (name: string) => Number(parts.find(part => part.type === name)?.value);
+  const date = new Date(Date.UTC(number("year"), number("month") - 1, number("day")));
+  date.setUTCDate(date.getUTCDate() - (date.getUTCDay() + 6) % 7);
+  return date.toISOString().slice(0, 10);
+}
+
+export function shiftWeek(week: string, days: number) {
+  const date = new Date(week + "T00:00:00Z");
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+export function weekLabel(week: string) {
+  const formatter = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", timeZone: "UTC" });
+  return formatter.formatRange(new Date(week + "T00:00:00Z"), new Date(shiftWeek(week, 6) + "T00:00:00Z"));
+}

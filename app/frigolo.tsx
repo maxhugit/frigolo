@@ -1,0 +1,364 @@
+"use client";
+
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import Image from "next/image";
+import { ArrowDownToLine, ArrowRight, BookOpen, CalendarDays, Check, ChevronLeft, ChevronRight, Plus, Search, ShoppingBag, ShoppingBasket, Utensils, X } from "lucide-react";
+import { z } from "zod";
+import { sampleProducts, suggestions } from "@/lib/catalogue";
+import { emptyBasket, euro, ingredientsFor, moments, quantity, recipeSchema, shiftWeek, weekLabel, type Basket, type Meal, type Moment, type Product, type Suggestion, type Versioned } from "@/lib/domain";
+
+type PageName = "Menus" | "Produits" | "Commande" | "À cuisiner";
+
+function Modal({ title, children, onClose, className = "" }: {
+  title: string; children: ReactNode; onClose: () => void; className?: string;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => { dialog.current?.showModal(); }, []);
+  return <dialog ref={dialog} className={className} aria-label={title} onCancel={event => {
+    event.preventDefault();
+    onClose();
+  }}>
+    <div className="dialog-heading">
+      <h2>{title}</h2>
+      <button className="icon-button" aria-label="Fermer" onClick={onClose}><X size={20} /></button>
+    </div>
+    {children}
+  </dialog>;
+}
+
+function BasketPanel({ basket, week, pending, edit, remove, adjust, navigate }: {
+  basket: Basket; week: string; pending: boolean;
+  edit: (meal: Meal) => void; remove: (meal: Meal) => void; adjust: (id: string, delta: number) => void;
+  navigate: (page: PageName) => void;
+}) {
+  return <>
+    <p className="muted basket-date">{weekLabel(week)}</p>
+    {!basket.meals.length && <p className="empty small">Ajoute un menu pour commencer ta semaine.</p>}
+    {moments.map(moment => {
+      const meals = basket.meals.filter(meal => meal.moment === moment);
+      if (!meals.length) return null;
+      return <section className="cart-group" key={moment}><h3>{moment}</h3>
+        {meals.map(meal => <div className="cart-line" key={meal.id}>
+          <div><p>{meal.recipe.title}</p><button className="text-button small" disabled={pending} onClick={() => edit(meal)}>{meal.portions} portions · Modifier</button></div>
+          <button className="icon-button" disabled={pending} aria-label={`Retirer ${meal.recipe.title}`} onClick={() => remove(meal)}><X size={16} /></button>
+        </div>)}
+      </section>;
+    })}
+    <section className="cart-group"><h3>Produits ajoutés</h3>
+      {basket.products.map(product => <div className="cart-line" key={product.id}>
+        <div><p>{product.units} × {product.name}</p><span className="muted small">{product.format}</span></div>
+        <button className="icon-button" disabled={pending} aria-label={`Retirer une unité de ${product.name}, ${product.format}`} onClick={() => adjust(product.id, -1)}><X size={16} /></button>
+      </div>)}
+      <button className="text-button" onClick={() => navigate("Produits")}>Chercher des produits <ArrowRight size={14} /></button>
+    </section>
+    <div className="cart-footer">
+      <button className="button primary full" disabled={pending || !basket.meals.length && !basket.products.length} onClick={() => navigate("Commande")}>Vérifier le panier <ArrowRight size={17} /></button>
+    </div>
+  </>;
+}
+
+export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWeek: string }) {
+  const [week, setWeek] = useState(initialWeek);
+  const [stored, setStored] = useState<Versioned | null>(null);
+  const [retry, setRetry] = useState(0);
+  const [page, setPage] = useState<PageName>("Menus");
+  const [moment, setMoment] = useState<Moment | "Tous">("Tous");
+  const [calories, setCalories] = useState("");
+  const [time, setTime] = useState("");
+  const [vegetarian, setVegetarian] = useState(false);
+  const [search, setSearch] = useState("");
+  const [imported, setImported] = useState<Suggestion[]>([]);
+  const [importText, setImportText] = useState("");
+  const [dialog, setDialog] = useState<"import" | "product" | null>(null);
+  const [formError, setFormError] = useState("");
+  const [mobileCart, setMobileCart] = useState(false);
+  const [recipeDetail, setRecipeDetail] = useState<Meal | null>(null);
+  const [selected, setSelected] = useState<Meal | null>(null);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  const saving = useRef(false);
+  const desktopCart = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if ("serviceWorker" in navigator && window.isSecureContext && process.env.NODE_ENV === "production") {
+      navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+    }
+    const media = window.matchMedia("(max-width: 720px)");
+    const closeOnDesktop = () => { if (!media.matches) setMobileCart(false); };
+    media.addEventListener("change", closeOnDesktop);
+    return () => media.removeEventListener("change", closeOnDesktop);
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`/api/semaines?week=${encodeURIComponent(week)}`, { cache: "no-store", signal: controller.signal })
+      .then(async response => {
+        if (!response.ok) throw Error();
+        const value = await response.json() as Versioned;
+        if (!controller.signal.aborted) setStored(value);
+      })
+      .catch(() => { if (!controller.signal.aborted) setError("Impossible de charger le panier de cette semaine."); });
+    return () => controller.abort();
+  }, [week, retry]);
+
+  const basket = stored?.basket ?? emptyBasket();
+  const busy = pending || !stored;
+  const count = basket.meals.length + basket.products.reduce((total, item) => total + item.units, 0);
+  const ingredients = ingredientsFor(basket.meals);
+  const toCook = basket.purchases.flatMap(purchase => purchase.meals.filter(meal => !meal.done).map(meal => ({ purchase, meal })));
+  const sampleTotal = basket.products.reduce((sum, product) => sum + (product.cents ?? 0) * product.units, 0);
+  const visibleRecipes = [...imported, ...suggestions].filter(recipe =>
+    (moment === "Tous" || moment === recipe.moment) &&
+    (!calories || recipe.calories !== null && recipe.calories <= Number(calories)) &&
+    (!time || recipe.minutes <= Number(time)) && (!vegetarian || recipe.vegetarian)
+  );
+  const query = search.trim().toLocaleLowerCase("fr");
+  const products = sampleProducts.filter(product => `${product.name} ${product.format}`.toLocaleLowerCase("fr").includes(query));
+
+  function navigate(next: PageName) { setPage(next); setMobileCart(false); }
+  function changeWeek(next: string) {
+    if (saving.current || next === week) return;
+    setStored(null); setWeek(next); setError(""); setNotice("");
+  }
+  async function save(next: Basket, message = "") {
+    if (!stored || saving.current) return false;
+    saving.current = true;
+    setPending(true); setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/semaines", { method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ week, revision: stored.revision, basket: next }) });
+      if (response.status === 409) {
+        setStored(await response.json() as Versioned);
+        setError("Le panier a été modifié sur un autre appareil. Il a été actualisé. Tu peux refaire ta modification.");
+        return false;
+      }
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw Error(result?.error || "Impossible d’enregistrer le panier.");
+      }
+      setStored(await response.json() as Versioned);
+      setNotice(message);
+      return true;
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Impossible d’enregistrer le panier.");
+      return false;
+    } finally { saving.current = false; setPending(false); }
+  }
+  function adjust(productId: string, delta: number, addition?: Product) {
+    const previous = basket.products.find(item => item.id === productId);
+    let list = basket.products;
+    if (previous) list = list.map(item => item.id === productId ? { ...item, units: item.units + delta } : item).filter(item => item.units > 0);
+    else if (addition) list = [...list, addition];
+    void save({ ...basket, products: list, validated: false }, delta > 0 ? "Produit ajouté au panier." : "");
+  }
+  function selectRecipe(recipe: Suggestion) {
+    setSelected({ id: crypto.randomUUID(), recipe: recipeSchema.parse(recipe), moment: recipe.moment, portions: 4 });
+  }
+  async function saveMeal(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selected) return;
+    const existing = basket.meals.some(meal => meal.id === selected.id);
+    const meals = existing ? basket.meals.map(meal => meal.id === selected.id ? selected : meal) : [...basket.meals, selected];
+    if (await save({ ...basket, meals, validated: false }, "Repas enregistré dans la semaine.")) setSelected(null);
+  }
+  function importRecipes(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    try {
+      const decoded: unknown = JSON.parse(importText);
+      const recipes = z.array(recipeSchema).min(1).max(20).parse(Array.isArray(decoded) ? decoded : [decoded]);
+      setImported(items => [...recipes, ...items]);
+      setMoment("Tous"); setCalories(""); setTime(""); setVegetarian(false);
+      setDialog(null); setImportText(""); setNotice(`${recipes.length} recette(s) importée(s).`);
+    } catch { setFormError("Le JSON doit contenir une recette ou une liste de recettes au format indiqué."); }
+  }
+  async function manualProduct(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const product = { id: crypto.randomUUID(), name: String(data.get("name") ?? "").trim(), format: String(data.get("format") ?? "").trim(), units: Number(data.get("units")), cents: null };
+    if (!product.name || !product.format) { setFormError("Indique un nom et un format."); return; }
+    if (await save({ ...basket, products: [...basket.products, product], validated: false }, "Produit ajouté au panier.")) setDialog(null);
+  }
+  function markPurchased() {
+    if (!basket.validated || !count) return;
+    const purchase = { id: crypto.randomUUID(), date: new Date().toISOString(),
+      meals: basket.meals.map(meal => ({ ...meal, done: false })), products: basket.products };
+    void save({ ...emptyBasket(), purchases: [...basket.purchases, purchase] }, "Achat enregistré. Les repas sont disponibles dans À cuisiner.")
+      .then(ok => { if (ok) navigate("À cuisiner"); });
+  }
+  async function finishRecipe(purchaseId: string, mealId: string) {
+    const purchases = basket.purchases.map(purchase => purchase.id !== purchaseId ? purchase : {
+      ...purchase,
+      meals: purchase.meals.map(meal => meal.id === mealId ? { ...meal, done: true } : meal),
+    });
+    if (await save({ ...basket, purchases }, "Repas marqué comme réalisé.")) setRecipeDetail(null);
+  }
+  function exportBasket() {
+    const rows = [`Frigolo · ${weekLabel(week)}`, "", "Repas", ...basket.meals.map(meal => `- ${meal.moment} · ${meal.recipe.title} · ${meal.portions} portions`),
+      "", "Ingrédients", ...ingredients.map(item => `- ${item.name} · ${quantity(item.quantity)} ${item.unit}`),
+      "", "Produits ajoutés", ...basket.products.map(item => `- ${item.units} × ${item.name} (${item.format})`)];
+    const url = URL.createObjectURL(new Blob([rows.join("\n")], { type: "text/plain;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url; link.download = `frigolo-${week}.txt`; link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  const panel = <BasketPanel basket={basket} week={week} pending={busy} edit={setSelected} adjust={adjust} navigate={navigate}
+    remove={meal => void save({ ...basket, meals: basket.meals.filter(item => item.id !== meal.id), validated: false })} />;
+
+  return <div className="app">
+    <header className="top"><div className="top-inner">
+      <button className="brand" onClick={() => navigate("Menus")}><span><Utensils size={21} /></span>Frigolo</button>
+      <div className="header-controls">
+        <div className="week-controls">
+          <button className="icon-button" disabled={pending} aria-label="Semaine précédente" onClick={() => changeWeek(shiftWeek(week, -7))}><ChevronLeft size={17} /></button>
+          <span aria-live="polite"><CalendarDays size={16} />{weekLabel(week)}</span>
+          <button className="icon-button" disabled={pending} aria-label="Semaine suivante" onClick={() => changeWeek(shiftWeek(week, 7))}><ChevronRight size={17} /></button>
+        </div>
+        <button className="button header-basket" onClick={() => window.matchMedia("(max-width: 720px)").matches ? setMobileCart(true) : desktopCart.current?.focus()}><ShoppingBasket size={18} />Panier <span>{count}</span></button>
+      </div>
+    </div></header>
+    <nav className="nav" aria-label="Sections"><div className="nav-inner">
+      {([["Menus", BookOpen], ["Produits", Search], ["Commande", ShoppingBag], ["À cuisiner", Utensils]] as const).map(([name, Icon]) =>
+        <button key={name} aria-current={page === name ? "page" : undefined} onClick={() => navigate(name)}><Icon size={17} />{name}</button>)}
+      <button className="today" disabled={pending || week === thisWeek} onClick={() => changeWeek(thisWeek)}>Cette semaine</button>
+    </div></nav>
+
+    <main className="layout">
+      <aside className="desktop-cart surface" ref={desktopCart} tabIndex={-1} aria-label="Panier de la semaine">
+        <h2>Panier de la semaine</h2>{panel}
+      </aside>
+
+      <section className="main-panel" aria-label={page}>
+        {error && <div className="feedback error" role="alert">{error}
+          {!stored && <button className="text-button" onClick={() => { setError(""); setRetry(value => value + 1); }}>Réessayer</button>}
+        </div>}
+        {notice && <p className="feedback" role="status">{notice}</p>}
+        {page === "Menus" && <>
+          <div className="heading"><div><h1>Menus de la semaine</h1><p>Choisis les repas que tu veux préparer.</p></div>
+            <button className="button" onClick={() => { setFormError(""); setDialog("import"); }}>Importer des recettes</button></div>
+          <div className="filters">
+            <div className="chips" aria-label="Moment suggéré">{(["Tous", ...moments] as const).map(name =>
+              <button key={name} aria-pressed={moment === name} onClick={() => setMoment(name)}>{name}</button>)}</div>
+            <div className="filter-fields">
+              <select aria-label="Calories par portion" value={calories} onChange={event => setCalories(event.target.value)}><option value="">Calories</option><option value="500">≤ 500 kcal</option><option value="650">≤ 650 kcal</option></select>
+              <select aria-label="Temps total" value={time} onChange={event => setTime(event.target.value)}><option value="">Durée</option><option value="25">≤ 25 min</option><option value="40">≤ 40 min</option></select>
+              <label className="veg"><input type="checkbox" checked={vegetarian} onChange={event => setVegetarian(event.target.checked)} /> Végétarien</label>
+            </div>
+          </div>
+          <div className="cards">
+            {visibleRecipes.map((recipe, i) => <article className="surface card" key={recipe.title + i}>
+              {recipe.image ? <Image className="recipe-image" src={recipe.image} width={420} height={420} alt={recipe.title} /> : <div className="recipe-fallback"><Utensils size={24} /></div>}
+              <div className="card-content"><span className="tag">{recipe.moment}</span><h2>{recipe.title}</h2>
+                <p className="muted small">{recipe.calories === null ? "Calories non renseignées" : `${recipe.calories} kcal / portion`} · {recipe.minutes} min</p>
+                <button className="button soft full" disabled={busy} onClick={() => selectRecipe(recipe)} aria-label={`Ajouter ${recipe.title}`}><Plus size={16} /> Ajouter</button>
+              </div>
+            </article>)}
+          </div>
+          {!visibleRecipes.length && <p className="empty">Aucun menu ne correspond à ces filtres.</p>}
+        </>}
+
+        {page === "Produits" && <>
+          <div className="heading"><div><h1>Produits</h1><p>Catalogue de démonstration</p></div>
+          <button className="button" disabled={busy} onClick={() => { setFormError(""); setDialog("product"); }}><Plus size={17} /> Saisir un produit</button></div>
+          <label className="search"><Search size={20} /><span className="sr-only">Rechercher un produit</span><input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Lait, pommes, lessive…" /></label>
+          <p className="muted small results" aria-live="polite">{products.length} produit{products.length !== 1 ? "s" : ""}</p>
+          <div className="cards">
+            {products.map(product => <article className="surface card" key={product.id}>
+              <Image className="product-image" src={product.image} width={340} height={340} alt={product.name + " " + product.format} />
+              <div className="card-content"><h2>{product.name}</h2><p className="muted small">{product.format}</p>
+                <p className="product-price">{euro(product.cents)} <span className="muted small">{product.unitPrice}</span></p>
+                <button className="button soft full" disabled={busy} aria-label={`Ajouter ${product.name}, ${product.format}`} onClick={() => adjust(product.id, 1, { ...product, units: 1 })}><Plus size={16} /> Ajouter</button>
+              </div>
+            </article>)}
+          </div>
+          {!products.length && <p className="empty">Aucun résultat dans le catalogue de démonstration.</p>}
+        </>}
+
+        {page === "Commande" && <>
+          <div className="heading"><div><h1>Vérifier la commande</h1><p>Semaine du {weekLabel(week)}</p></div></div>
+          <div className="surface order-box"><h2>Liste consolidée</h2>
+            {!count && <p className="muted">Ton panier est vide.</p>}
+            {ingredients.length > 0 && <><h3>Ingrédients des menus</h3><ul>{ingredients.map(item =>
+              <li key={item.name + item.unit}><span>{item.name}</span><strong>{quantity(item.quantity)} {item.unit}</strong></li>)}</ul></>}
+            {basket.products.length > 0 && <><h3>Produits ajoutés</h3><ul>{basket.products.map(item =>
+              <li key={item.id}><span>{item.name} · {item.format}</span><strong>× {item.units}</strong></li>)}</ul></>}
+            {sampleTotal > 0 && <p className="muted small">Produits de démonstration {euro(sampleTotal)}. Ingrédients et livraison sans prix vérifié.</p>}
+          </div>
+          <div className="surface order-box"><h2>{basket.validated ? "Panier validé" : "Validation de la semaine"}</h2>
+            <p className="muted">Télécharge la liste après validation. Quand les courses sont faites, confirme l’achat pour retrouver les repas dans À cuisiner.</p>
+            <div className="order-actions">
+              <button className="button primary" disabled={busy || !count || basket.validated} onClick={() => void save({ ...basket, validated: true }, "Panier de la semaine validé.")}><Check size={17} /> Valider le panier</button>
+              <button className="button" disabled={!basket.validated} onClick={exportBasket}><ArrowDownToLine size={17} /> Télécharger la liste</button>
+              {basket.validated && <button className="button" disabled={busy} onClick={markPurchased}><ShoppingBag size={17} /> Confirmer l’achat</button>}
+            </div>
+          </div>
+        </>}
+        {page === "À cuisiner" && <>
+          <div className="heading"><div><h1>À cuisiner</h1><p>Repas achetés pour la semaine du {weekLabel(week)}</p></div></div>
+          <div className="surface order-box">
+            <h2>Repas à faire</h2>
+            {!toCook.length && <p className="muted">{basket.purchases.length ? "Tous les repas de cette semaine ont été réalisés." : "Confirme d’abord un achat dans l’onglet Commande."}</p>}
+            {toCook.length > 0 && <ul>{toCook.map(({ purchase, meal }) =>
+              <li key={purchase.id + meal.id}>
+                <button className="text-button recipe-link" onClick={() => setRecipeDetail(meal)}>{meal.recipe.title}<span className="muted small">{meal.moment} · {meal.portions} portions</span></button>
+                <label className="done-check"><input type="checkbox" checked={false} disabled={busy} onChange={() => void finishRecipe(purchase.id, meal.id)} aria-label={`Marquer ${meal.recipe.title} comme réalisé`} /> Réalisé</label>
+              </li>)}</ul>}
+          </div>
+          {basket.purchases.some(purchase => purchase.products.length) && <details className="surface order-box">
+            <summary>Produits achetés</summary>
+            {basket.purchases.filter(purchase => purchase.products.length).map(purchase => <div key={purchase.id}>
+              <h3>{new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeZone: "Europe/Paris" }).format(new Date(purchase.date))}</h3>
+              <ul>{purchase.products.map(product => <li key={product.id}><span>{product.name} · {product.format}</span><strong>× {product.units}</strong></li>)}</ul>
+            </div>)}
+          </details>}
+        </>}
+      </section>
+    </main>
+
+    {recipeDetail && <Modal title={recipeDetail.recipe.title} onClose={() => setRecipeDetail(null)}>
+      <div className="recipe-detail">
+        <p className="muted">{recipeDetail.moment} · {recipeDetail.portions} portions · {recipeDetail.recipe.minutes} min</p>
+        <h3>Ingrédients</h3>
+        <ul>{ingredientsFor([recipeDetail]).map(item => <li key={item.name + item.unit}>{quantity(item.quantity)} {item.unit} · {item.name}</li>)}</ul>
+        <h3>Préparation</h3>
+        {recipeDetail.recipe.steps?.length ? <ol>{recipeDetail.recipe.steps.map((step, index) => <li key={index}>{step}</li>)}</ol>
+          : <p>Aucune étape de préparation n’a été importée avec cette recette.</p>}
+        {(() => {
+          const purchase = basket.purchases.find(item => item.meals.some(meal => meal.id === recipeDetail.id && !meal.done));
+          return purchase && <button className="button primary full" disabled={busy} onClick={() => void finishRecipe(purchase.id, recipeDetail.id)}><Check size={17} /> Marquer comme réalisé</button>;
+        })()}
+      </div>
+    </Modal>}
+    {mobileCart && <Modal title="Panier de la semaine" className="mobile-cart" onClose={() => setMobileCart(false)}>{panel}</Modal>}
+    {selected && <Modal title={basket.meals.some(meal => meal.id === selected.id) ? "Modifier le repas" : "Ajouter au panier"} onClose={() => { if (!pending) setSelected(null); }}>
+      <form className="dialog-form" onSubmit={saveMeal}>
+        <p>{selected.recipe.title}</p>
+        <div className="form-row">
+          <label>Moment du repas<select value={selected.moment} onChange={event => setSelected({ ...selected, moment: event.target.value as Moment })}>
+            {moments.map(value => <option key={value}>{value}</option>)}</select></label>
+          <label>Portions<input type="number" min="1" max="20" required value={selected.portions || ""} onChange={event => setSelected({ ...selected, portions: Number(event.target.value) })} /></label>
+        </div>
+        {error && <p role="alert" className="error">{error}</p>}
+        <button className="button primary full" disabled={busy}>Enregistrer dans la semaine</button>
+      </form>
+    </Modal>}
+    {dialog === "import" && <Modal title="Importer des recettes" onClose={() => setDialog(null)}>
+      <form className="dialog-form" onSubmit={importRecipes}>
+        <label>Recettes au format JSON<textarea value={importText} onChange={event => setImportText(event.target.value)} rows={7} required maxLength={100000} /></label>
+        <details><summary>Voir un exemple de format</summary><pre>{JSON.stringify(recipeSchema.parse(suggestions[0]), null, 2)}</pre></details>
+        {formError && <p role="alert" className="error">{formError}</p>}
+        <button className="button primary full">Importer</button>
+      </form>
+    </Modal>}
+    {dialog === "product" && <Modal title="Ajouter un produit" onClose={() => { if (!pending) setDialog(null); }}>
+      <form className="dialog-form" onSubmit={manualProduct}>
+        <label>Nom du produit<input name="name" required maxLength={100} placeholder="Café moulu" /></label>
+        <div className="form-row"><label>Format<input name="format" required maxLength={60} placeholder="Paquet de 250 g" /></label>
+        <label>Quantité<input name="units" type="number" min="1" max="99" defaultValue="1" required /></label></div>
+        {(formError || error) && <p role="alert" className="error">{formError || error}</p>}
+        <button className="button primary full" disabled={busy}>Ajouter au panier</button>
+      </form>
+    </Modal>}
+  </div>;
+}
