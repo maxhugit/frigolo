@@ -1,5 +1,10 @@
 export const releases = [
   {
+    version: "0.2.2",
+    date: "6 décembre 2026",
+    changes: ["Icônes végétarien et léger sur les recettes. Options végétariennes incluses dans les menus hebdomadaires."],
+  },
+  {
     version: "0.2.1",
     date: "6 décembre 2026",
     changes: ["Tous les filtres de menus dans une seule fenêtre, avec aperçu du nombre de résultats."],

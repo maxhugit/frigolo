@@ -65,6 +65,10 @@ input[type=checkbox]{accent-color:var(--accent);width:1.1rem;height:1.1rem}
 .recipe-visual{position:relative;display:block;width:100%;padding:0;border:0;background:var(--soft)}
 .recipe-visual:focus-visible{outline-offset:-3px}
 .cookit-badge{position:absolute;inset:8px auto auto 8px;display:inline-flex;align-items:center;gap:6px;border-radius:20px;padding:4px 8px;background:var(--paper);color:var(--ink);font-size:.75rem;font-weight:650;box-shadow:0 1px 5px #17294429}
+.recipe-indicators{position:absolute;inset:8px 8px auto auto;display:flex;gap:4px}
+.recipe-indicator{display:grid;place-items:center;width:27px;height:27px;background:var(--paper);border-radius:50%;box-shadow:0 1px 5px #17294429}
+.recipe-indicator.vegetarian{color:#1d6b49}
+.recipe-indicator.light{color:var(--accent)}
 .cookit-robot{position:relative;display:inline-block;width:17px;height:13px;border:1.5px solid currentColor;border-radius:3px 4px 3px 3px;margin-top:3px}
 .cookit-robot::before{content:"";position:absolute;inset:-5px 5px auto 0;height:5px;border:1.5px solid currentColor;border-radius:2px 2px 0 0;background:var(--paper)}
 .cookit-robot::after{content:"";position:absolute;inset:3px 2px auto auto;width:4px;height:3px;border-radius:1px;background:currentColor}
@@ -155,6 +159,7 @@ dialog::backdrop{background:#192944a0}
 .week-period span{font-size:.7rem}
 .menu-filter-dialog{width:100%;max-width:none;margin:auto 0 0;border-radius:14px 14px 0 0;padding-bottom:max(18px,env(safe-area-inset-bottom))}
 }
+@media(max-width:360px){.cookit-label{display:none}}
 @media(pointer:coarse){button:not(:disabled),.cart-line .icon-button,.cart-line .text-button,.menu-filter-choice,.menu-filter-form select{min-height:44px}}
 
 .orders-layout{display:grid;grid-template-columns:minmax(278px,.78fr) minmax(0,1.35fr);gap:18px;align-items:start}

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { db } from "./database";
-import { mondayInParis, recipeCategory, recipeCooking, recipeSchema, shiftWeek, usesUnavailableCooking, weeklyMenuCount, type MealCategory, type Moment, type Recipe } from "./domain";
+import { mealCategories, mondayInParis, recipeCategory, recipeCooking, recipeSchema, shiftWeek, usesUnavailableCooking, weeklyMenuCount, type MealCategory, type Moment, type Recipe } from "./domain";
 import { codexConnected, generateRecipes } from "./menu-generation";
 
 const batches: { moment: Moment; category: MealCategory; cookit?: number }[] = [
@@ -30,11 +30,12 @@ async function prepareWeek(week: string) {
     const existing = state.recipes.map(recipe => recipe.title);
     const recipes = await generateRecipes({
       moment, category, maxCalories: null, maxMinutes: 45, vegetarian: false, exclusions: "",
-    }, batchSize, [...existing, ...previous], undefined, cookit);
+    }, batchSize, [...existing, ...previous], undefined, { minimumCookit: cookit, minimumVegetarian: 1 });
     checkRecipes(recipes, batchSize, [...existing, ...previous]);
     if (recipes.filter(recipe => recipe.cooking === "Bosch Cookit" && recipe.minutes <= 30).length < cookit) {
       throw Error("Nombre de recettes rapides Cookit incomplet");
     }
+    if (!recipes.some(recipe => recipe.vegetarian)) throw Error("Recette végétarienne manquante");
     db().prepare(`
       INSERT INTO weekly_menus (week, completed_batches, content) VALUES (?, ?, ?)
       ON CONFLICT(week) DO UPDATE SET completed_batches = excluded.completed_batches, content = excluded.content
@@ -68,7 +69,36 @@ function matchesReplacement(recipe: Recipe, requirement: typeof weeklyReplacemen
 export function weeklyMenusPending(week: string) {
   const { completedBatches, recipes } = readWeeklyMenus(week);
   return completedBatches < batches.length || recipes.some(usesUnavailableCooking) ||
-    weeklyReplacements.some(requirement => recipes.filter(recipe => matchesReplacement(recipe, requirement)).length < 3);
+    weeklyReplacements.some(requirement => recipes.filter(recipe => matchesReplacement(recipe, requirement)).length < 3) ||
+    vegetarianSlots(recipes).length > 0;
+}
+
+function vegetarianSlots(recipes: Recipe[]) {
+  return mealCategories.flatMap(category => {
+    if (recipes.some(recipe => recipeCategory(recipe) === category && recipe.vegetarian && !usesUnavailableCooking(recipe))) return [];
+    const index = recipes.findLastIndex(recipe => recipeCategory(recipe) === category && recipeCooking(recipe) !== "Bosch Cookit");
+    return index >= 0 ? [{ category, index }] : [];
+  });
+}
+
+async function fillVegetarianMenus(week: string) {
+  const { recipes } = readWeeklyMenus(week);
+  const slots = vegetarianSlots(recipes);
+  if (!slots.length) return;
+  const categories = slots.map(slot => slot.category);
+  const excluded = [...recipes, ...readWeeklyMenus(shiftWeek(week, -7)).recipes].map(recipe => recipe.title);
+  const additions = await generateRecipes({
+    moment: null, categories, maxCalories: null, maxMinutes: 45, vegetarian: true, exclusions: "",
+  }, slots.length, excluded, undefined, { requiredCategories: categories });
+  checkRecipes(additions, slots.length, excluded);
+  const retained = [...recipes];
+  for (const { category, index } of slots) {
+    const recipe = additions.find(item => recipeCategory(item) === category && item.vegetarian);
+    if (!recipe) throw Error("Recette végétarienne manquante pour la catégorie");
+    retained[index] = recipe;
+  }
+  db().prepare("UPDATE weekly_menus SET content = ? WHERE week = ? AND content = ?")
+    .run(JSON.stringify(retained), week, JSON.stringify(recipes));
 }
 
 async function replaceUnavailableRecipes(week: string) {
@@ -124,6 +154,7 @@ export function startWeeklyMenus() {
           await prepareWeek(week);
           await replaceUnavailableRecipes(week);
           await fillNewCategories(week);
+          await fillVegetarianMenus(week);
         }
       }
     } catch (reason) {

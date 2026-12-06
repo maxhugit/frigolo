@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Image from "next/image";
-import { ArrowRight, BookOpen, CalendarDays, Check, ChevronLeft, ChevronRight, ListFilter, Plus, Search, ShoppingBag, ShoppingBasket, Sparkles, Star, Utensils, X } from "lucide-react";
+import { ArrowRight, BookOpen, CalendarDays, Check, ChevronLeft, ChevronRight, Gauge, Leaf, ListFilter, Plus, Search, ShoppingBag, ShoppingBasket, Sparkles, Star, Utensils, X } from "lucide-react";
 import { z } from "zod";
 import { compareProducts, productSorts, sampleProducts, type AuchanVerification, type CatalogueResult, type ProductListing, type ProductSort } from "@/lib/catalogue";
-import { cookingMethods, emptyBasket, euro, ingredientsFor, mealCategories, mealSchema, mondayInParis, mondaySchema, moments, productIdentity, productSearchText, quantity, recipeCategory, recipeCooking, recipeSchema, relativeWeekLabel, sameProduct, shiftWeek, suggestionSchema, weeklyMenuCount, weekLabel, type Basket, type CookingMethod, type Meal, type MealCategory, type Moment, type Product, type ShoppingHistory, type Suggestion, type Versioned } from "@/lib/domain";
+import { cookingMethods, emptyBasket, euro, ingredientsFor, lowCalorieLimit, mealCategories, mealSchema, mondayInParis, mondaySchema, moments, productIdentity, productSearchText, quantity, recipeCategory, recipeCooking, recipeSchema, relativeWeekLabel, sameProduct, shiftWeek, suggestionSchema, weeklyMenuCount, weekLabel, type Basket, type CookingMethod, type Meal, type MealCategory, type Moment, type Product, type ShoppingHistory, type Suggestion, type Versioned } from "@/lib/domain";
 
 import { Commandes } from "./commandes";
 import { frigoloTabs, type FrigoloTab } from "@/lib/navigation";
@@ -14,6 +14,7 @@ type RecipeDetail = Omit<Meal, "id"> & { id?: string };
 const defaultPortions = 4;
 const mealDraftKey = "frigolo-meal-draft";
 const mealDraftSchema = z.object({ week: mondaySchema, meal: mealSchema });
+const lowCalorieLabel = `Léger (≤ ${lowCalorieLimit} kcal par portion)`;
 const emptyMenuFilters = { categories: [] as MealCategory[], cooking: "" as CookingMethod | "", calories: "", time: "", vegetarian: false };
 type MenuFilters = typeof emptyMenuFilters;
 const auchanStatusLabels = {
@@ -572,18 +573,31 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
             Préparation des suggestions de la semaine ({weekly.recipes.length}/{weeklyMenuCount}).
           </p>}
           <div className="cards">
-            {visibleRecipes.map((recipe, i) => <article className="surface card" key={recipe.title + i}>
+            {visibleRecipes.map((recipe, i) => {
+              const light = recipe.calories !== null && recipe.calories <= lowCalorieLimit;
+              const indicators = [
+                recipe.vegetarian && { label: "Végétarien", icon: Leaf, style: "vegetarian" },
+                light && { label: lowCalorieLabel, icon: Gauge, style: "light" },
+              ].filter(item => item !== false);
+              return <article className="surface card" key={recipe.title + i}>
               <button type="button" className="recipe-visual" aria-label={`Voir la recette de ${recipe.title}`}
+                aria-describedby={indicators.length ? `recipe-indicators-${i}` : undefined}
                 onClick={() => setRecipeDetail({ recipe, moment: recipe.moment, portions: defaultPortions })}>
                 {recipe.image && readyImages.has(recipe.image) ? <Image className="recipe-image" src={recipe.image} width={600} height={400} alt="" unoptimized />
                   : <span className="recipe-fallback"><Utensils size={24} /> Voir la recette</span>}
-                {recipeCooking(recipe) === "Bosch Cookit" && <span className="cookit-badge"><span className="cookit-robot" aria-hidden="true" /> Cookit</span>}
+                {recipeCooking(recipe) === "Bosch Cookit" && <span className="cookit-badge" title="Bosch Cookit"><span className="cookit-robot" aria-hidden="true" /><span className="cookit-label">Cookit</span></span>}
+                {indicators.length > 0 && <span className="recipe-indicators" id={`recipe-indicators-${i}`}>
+                  {indicators.map(({ label, icon: Icon, style }) => <span className={`recipe-indicator ${style}`} title={label} key={style}>
+                    <Icon size={16} aria-hidden="true" /><span className="sr-only">{label}</span>
+                  </span>)}
+                </span>}
               </button>
               <div className="card-content"><span className="tag">{recipeCategory(recipe)}</span><h2>{recipe.title}</h2>
                 <p className="muted small">{recipe.calories === null ? "Calories non renseignées" : `${recipe.calories} kcal / portion`} · {recipe.minutes} min</p>
                 <button className="button soft full" disabled={busy} onClick={() => selectRecipe(recipe)} aria-label={`Ajouter ${recipe.title}`}><Plus size={16} /> Ajouter</button>
               </div>
-            </article>)}
+            </article>;
+            })}
           </div>
           {!visibleRecipes.length && weekly && (!weekly.enabled || !preparingWeek || weekly.recipes.length > 0) &&
             <p className="empty">{activeFilters ? "Aucun menu ne correspond à ces filtres." : "Aucune suggestion pour cette semaine."}</p>}
@@ -708,7 +722,7 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
           <div className="menu-filter-field">
             <label htmlFor="menu-filter-calories">Calories par portion</label>
             <select id="menu-filter-calories" value={draftFilters.calories} onChange={event => setDraftFilters({ ...draftFilters, calories: event.target.value })}>
-              <option value="">Sans limite</option><option value="500">≤ 500 kcal</option><option value="650">≤ 650 kcal</option>
+              <option value="">Sans limite</option><option value={lowCalorieLimit}>≤ {lowCalorieLimit} kcal</option><option value="650">≤ 650 kcal</option>
             </select>
           </div>
           <div className="menu-filter-field">

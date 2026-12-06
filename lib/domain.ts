@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export const mondaySchema = z.iso.date().refine(week => new Date(week + "T00:00:00Z").getUTCDay() === 1);
 export const weeklyMenuCount = 20;
+export const lowCalorieLimit = 500;
 
 export const moments = ["Matin", "Midi", "Soir"] as const;
 export type Moment = typeof moments[number];
