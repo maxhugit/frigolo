@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { db } from "@/lib/database";
-import { basketSchema, emptyBasket, mondaySchema, type Versioned } from "@/lib/domain";
+import { basketSchema, emptyBasket, ingredientKey, ingredientsFor, mondaySchema, type Versioned } from "@/lib/domain";
 
 export const runtime = "nodejs";
 
@@ -26,13 +26,25 @@ export async function PUT(request: Request) {
   const parsed = updateSchema.safeParse(input);
   if (!parsed.success) return Response.json({ error: "Panier invalide." }, { status: 400 });
   const { week, revision, basket } = parsed.data;
+  const previous = read(week);
+  if (previous.revision !== revision) return Response.json(previous, { status: 409 });
   if (basket.validated && !basket.meals.length && !basket.products.length) {
     return Response.json({ error: "Le panier est vide." }, { status: 400 });
   }
-  const content = JSON.stringify(basket);
+  const previousQuantities = new Map(ingredientsFor(previous.basket.meals).map(item => [ingredientKey(item), item.quantity]));
+  const kept = new Set(ingredientsFor(basket.meals).filter(item => previousQuantities.get(ingredientKey(item)) === item.quantity)
+    .map(ingredientKey));
+  const unchanged = JSON.stringify(previous.basket.meals) === JSON.stringify(basket.meals) &&
+    JSON.stringify(previous.basket.products) === JSON.stringify(basket.products);
+  const next = {
+    ...basket,
+    ingredientProducts: previous.basket.ingredientProducts.filter(item => kept.has(item.key)),
+    auchanSentAt: unchanged ? previous.basket.auchanSentAt : undefined,
+  };
+  const content = JSON.stringify(next);
   const result = revision === 0
     ? db().prepare("INSERT OR IGNORE INTO baskets VALUES (?, 1, ?)").run(week, content)
     : db().prepare("UPDATE baskets SET revision = revision + 1, content = ? WHERE week = ? AND revision = ?").run(content, week, revision);
   if (!result.changes) return Response.json(read(week), { status: 409 });
-  return Response.json({ basket, revision: revision + 1 });
+  return Response.json({ basket: next, revision: revision + 1 });
 }

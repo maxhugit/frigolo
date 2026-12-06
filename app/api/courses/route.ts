@@ -21,7 +21,7 @@ export function GET(request: Request) {
   orders.sort((a, b) => Date.parse(b.date) - Date.parse(a.date) || b.id.localeCompare(a.id));
   const purchased = new Map<string, Product>();
   for (const order of orders) {
-    for (const product of order.products) {
+    for (const product of [...order.products, ...order.ingredientProducts.map(item => item.product)]) {
       const key = productIdentity(product);
       if (!purchased.has(key)) purchased.set(key, product);
     }

@@ -45,6 +45,7 @@ export function parseAuchanPage(html: string, sellerId: string) {
     if (!local && !online) return;
     const productId = offer.attr("data-product-id");
     const offerId = offer.attr("data-offer-id");
+    const offerSeller = offer.attr("data-seller-id");
     const name = article.find(".product-thumbnail__description").first().text().replace(/\s+/g, " ").trim();
     if (!productId || !uuid.test(productId) || !name) return;
     const delivery = article.find(".delivery-promise").first().text().replace(/\s+/g, " ").trim();
@@ -69,10 +70,14 @@ export function parseAuchanPage(html: string, sellerId: string) {
         .map(attribute => element.attr(attribute)?.trim().split(/[\s,]/, 1)[0])),
     ].map(productImage).find(Boolean);
     const id = online && offerId ? "auchan-online-" + offerId.toLowerCase() : "auchan-" + productId.toLowerCase();
+    const auchanOffer = offerId && uuid.test(offerId) && offerSeller && uuid.test(offerSeller)
+      ? { productId, offerId, sellerId: offerSeller, sellerType: online ? "ONLINE" as const : "GROCERY" as const }
+      : undefined;
     products.set(id, { id, name: name.slice(0, 100), format: (format || "Format non renseigné").slice(0, 60), units: 1,
       cents: cents != null && cents <= 100_000 ? cents : null,
       unitPrice: unitPrice?.replace(/\s+/g, " "),
       image,
+      auchanOffer,
       ...(online ? { auchanShipping: { seller: seller.slice(0, 100) || undefined, delivery: delivery.slice(0, 100) || undefined } } : {}),
     });
   });
@@ -153,9 +158,13 @@ async function renew(config: Config) {
   return cookie;
 }
 
-export async function searchAuchan(config: Config, keyword: string, firstPage: number, signal: AbortSignal) {
+export async function auchanSession(config: Config) {
   const saved = await cookieFrom(join(config.sessionDir, "session.cookie")) ?? await cookieFrom(config.seedFile);
-  const cookie = saved && await authenticated(saved) ? saved : await renew(config);
+  return saved && await authenticated(saved) ? saved : await renew(config);
+}
+
+export async function searchAuchan(config: Config, keyword: string, firstPage: number, signal: AbortSignal) {
+  const cookie = await auchanSession(config);
   const url = new URL("/recherche", origin);
   url.searchParams.set("text", keyword);
   const searchSignal = AbortSignal.any([signal, AbortSignal.timeout(9000)]);

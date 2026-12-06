@@ -58,6 +58,9 @@ export const productSchema = z.object({
   format: z.string().trim().min(1).max(60),
   units: z.number().int().min(1).max(99),
   cents: z.number().int().min(0).max(100000).nullable(),
+  auchanOffer: z.object({
+    productId: z.uuid(), offerId: z.uuid(), sellerId: z.uuid(), sellerType: z.enum(["GROCERY", "ONLINE"]),
+  }).optional(),
   auchanShipping: z.object({
     seller: z.string().trim().min(1).max(100).optional(),
     delivery: z.string().trim().min(1).max(100).optional(),
@@ -70,17 +73,25 @@ export const mealSchema = z.object({
   moment: z.enum(moments),
   portions: z.number().int().min(1).max(20),
 });
+const ingredientProductsSchema = z.array(z.object({
+  key: z.string().min(1).max(240), product: productSchema,
+})).max(400);
 const purchaseSchema = z.object({
   id: z.uuid(),
   date: z.iso.datetime(),
   meals: z.array(mealSchema.extend({ done: z.boolean() })).max(60),
   products: z.array(productSchema).max(80),
+  ingredientProducts: ingredientProductsSchema.default([]),
+  channel: z.enum(["auchan", "store"]).optional(),
+  totalCents: z.number().int().min(0).max(10_000_000).nullable().optional(),
 });
 export const basketSchema = z.object({
   meals: z.array(mealSchema).max(60),
   products: z.array(productSchema).max(80),
   validated: z.boolean(),
   purchases: z.array(purchaseSchema).max(30).default([]),
+  ingredientProducts: ingredientProductsSchema.default([]),
+  auchanSentAt: z.iso.datetime().optional(),
 });
 export type Basket = z.infer<typeof basketSchema>;
 export type Meal = Basket["meals"][number];
@@ -88,7 +99,19 @@ export type Product = Basket["products"][number];
 export type Versioned = { basket: Basket; revision: number };
 export type OrderHistoryEntry = { week: string } & Basket["purchases"][number];
 export type ShoppingHistory = { favorites: Product[]; purchased: Product[]; orders: OrderHistoryEntry[]; nextOffset: number | null };
-export const emptyBasket = (): Basket => ({ meals: [], products: [], validated: false, purchases: [] });
+export const emptyBasket = (): Basket => ({ meals: [], products: [], validated: false, purchases: [], ingredientProducts: [] });
+
+export type Order = {
+  id: string;
+  week: string;
+  meals: Meal[];
+  products: Product[];
+  ingredientProducts: Basket["ingredientProducts"];
+  purchase?: { date: string; channel?: "auchan" | "store"; totalCents?: number | null };
+  revision?: number;
+  validated?: boolean;
+  auchanSentAt?: string;
+};
 
 export function productKey(product: Pick<Product, "name" | "format">) {
   const normalize = (text: string) => text.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase("fr");
@@ -112,11 +135,15 @@ export function productSearchText(text: string) {
   return text.toLocaleLowerCase("fr").normalize("NFD").replace(/\p{M}/gu, "");
 }
 
+export function ingredientKey(ingredient: Pick<Recipe["ingredients"][number], "name" | "unit">) {
+  return ingredient.name.normalize("NFC").toLocaleLowerCase("fr") + "|" + ingredient.unit;
+}
+
 export function ingredientsFor(meals: readonly Pick<Meal, "recipe" | "portions">[]) {
   const totals = new Map<string, Recipe["ingredients"][number]>();
   for (const { recipe, portions } of meals) {
     for (const ingredient of recipe.ingredients) {
-      const key = ingredient.name.normalize("NFC").toLocaleLowerCase("fr") + "|" + ingredient.unit;
+      const key = ingredientKey(ingredient);
       const previous = totals.get(key);
       totals.set(key, { ...ingredient, quantity: (previous?.quantity ?? 0) + ingredient.quantity * portions });
     }
