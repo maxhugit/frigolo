@@ -37,6 +37,11 @@ export function db() {
         week TEXT NOT NULL, line_key TEXT NOT NULL, revision INTEGER NOT NULL,
         checked_at INTEGER NOT NULL, content TEXT NOT NULL, PRIMARY KEY (week, line_key)
       );
+      CREATE TABLE IF NOT EXISTS ingredient_preferences (
+        ingredient_key TEXT NOT NULL, source_id TEXT NOT NULL, week TEXT NOT NULL,
+        chosen INTEGER NOT NULL, observed_at TEXT NOT NULL, content TEXT NOT NULL,
+        PRIMARY KEY (ingredient_key, source_id)
+      );
     `);
   }
   return database;

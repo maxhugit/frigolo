@@ -1,12 +1,22 @@
 import { z } from "zod";
 import { db } from "@/lib/database";
 import { basketSchema, emptyBasket, ingredientKey, ingredientsFor, mondaySchema, type Versioned } from "@/lib/domain";
+import { recipeImageStatus, recipeImageUrl } from "@/lib/recipe-images";
 import { pendingTransfer, transferIsActive } from "@/lib/order-transfer-state";
-import { updateShoppingPlan } from "@/lib/shopping-plan";
 
 export const runtime = "nodejs";
 
 const updateSchema = z.object({ week: mondaySchema, revision: z.number().int().min(0), basket: basketSchema });
+function withMealImages(week: string, value: Versioned): Versioned {
+  if (!value.basket.meals.length) return value;
+  const ready = new Set(recipeImageStatus(week).readyImages);
+  const mealImages = Object.fromEntries(value.basket.meals.flatMap(meal => {
+    const url = recipeImageUrl(week, meal.recipe);
+    return ready.has(url) ? [[meal.id, url]] : [];
+  }));
+  return { ...value, mealImages };
+}
+
 function read(week: string): Versioned {
   const row = db().prepare("SELECT content, revision FROM baskets WHERE week = ?").get(week);
   return row ? { basket: basketSchema.parse(JSON.parse(String(row.content))), revision: Number(row.revision) }
@@ -16,7 +26,7 @@ function read(week: string): Versioned {
 export function GET(request: Request) {
   const week = mondaySchema.safeParse(new URL(request.url).searchParams.get("week"));
   if (!week.success) return Response.json({ error: "Choisis le lundi de la semaine." }, { status: 400 });
-  return Response.json(read(week.data), { headers: { "Cache-Control": "no-store" } });
+  return Response.json(withMealImages(week.data, read(week.data)), { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function PUT(request: Request) {
@@ -29,7 +39,7 @@ export async function PUT(request: Request) {
   if (!parsed.success) return Response.json({ error: "Panier invalide." }, { status: 400 });
   const { week, revision, basket } = parsed.data;
   const previous = read(week);
-  if (previous.revision !== revision) return Response.json(previous, { status: 409 });
+  if (previous.revision !== revision) return Response.json(withMealImages(week, previous), { status: 409 });
   if (basket.validated && !basket.meals.length && !basket.products.length) {
     return Response.json({ error: "Le panier est vide." }, { status: 400 });
   }
@@ -38,8 +48,8 @@ export async function PUT(request: Request) {
     .map(ingredientKey));
   const unchanged = JSON.stringify(previous.basket.meals) === JSON.stringify(basket.meals) &&
     JSON.stringify(previous.basket.products) === JSON.stringify(basket.products);
-  if (!unchanged && (previous.basket.auchanSentAt || transferIsActive(week) || pendingTransfer(week))) {
-    return Response.json({ error: "Reviens à l’étape Courses ou Commande avant de modifier le panier de la semaine." }, { status: 423 });
+  if (!unchanged && (previous.basket.shoppingPlan || previous.basket.auchanSentAt || transferIsActive(week) || pendingTransfer(week))) {
+    return Response.json({ error: "Reviens à l’étape Commande pour modifier le panier de la semaine." }, { status: 423 });
   }
   const requestedPurchases = new Map(basket.purchases.map(purchase => [purchase.id, purchase]));
   const purchases = previous.basket.purchases.map(purchase => {
@@ -50,14 +60,14 @@ export async function PUT(request: Request) {
     ...basket,
     purchases,
     ingredientProducts: previous.basket.ingredientProducts.filter(item => kept.has(item.key)),
-    shoppingPlan: unchanged ? previous.basket.shoppingPlan : updateShoppingPlan(previous.basket, basket),
-    auchanSentAt: unchanged ? previous.basket.auchanSentAt : undefined,
+    shoppingPlan: previous.basket.shoppingPlan,
+    auchanSentAt: previous.basket.auchanSentAt,
     auchanReopened: previous.basket.auchanReopened,
   };
   const content = JSON.stringify(next);
   const result = revision === 0
     ? db().prepare("INSERT OR IGNORE INTO baskets VALUES (?, 1, ?)").run(week, content)
     : db().prepare("UPDATE baskets SET revision = revision + 1, content = ? WHERE week = ? AND revision = ?").run(content, week, revision);
-  if (!result.changes) return Response.json(read(week), { status: 409 });
-  return Response.json({ basket: next, revision: revision + 1 });
+  if (!result.changes) return Response.json(withMealImages(week, read(week)), { status: 409 });
+  return Response.json(withMealImages(week, { basket: next, revision: revision + 1 }));
 }

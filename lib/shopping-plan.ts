@@ -44,7 +44,7 @@ function comparableWords(text: string) {
   return productSearchText(text).replace(/œ/g, "oe").match(/[a-z0-9]+/g)?.filter(word => word.length > 1 && !["de", "du", "des", "en", "le", "la", "les"].includes(word)) ?? [];
 }
 
-function compatibleIngredient(label: string, name: string) {
+export function compatibleIngredient(label: string, name: string) {
   const wanted = comparableWords(label);
   const supplied = comparableWords(name);
   if (!wanted.length || !wanted.every(word => supplied.includes(word) || supplied.includes(word + "s") ||
@@ -58,6 +58,13 @@ function compatibleIngredient(label: string, name: string) {
 
 function measuredSize(product: Product, unit: NonNullable<ShoppingLine["need"]>["unit"]) {
   return unit === "pièce" && product.packContents ? product.packContents.count : packageSize(product.format, unit);
+}
+
+export function fitHabitualPackage(line: ShoppingLine, product: Product) {
+  const size = line.need && measuredSize(product, line.need.unit);
+  if (!size) return null;
+  const units = packageCount(remaining(line), size);
+  return units >= 1 && units <= 99 ? { ...product, units } : null;
 }
 
 function matchingPackages(line: ShoppingLine, products: Product[], need: NonNullable<ShoppingLine["need"]>) {
@@ -115,25 +122,4 @@ export function compareShoppingOffer(line: ShoppingLine, check: OrderOfferCheck,
   if (current && previous && currentTotal !== undefined && previousTotal !== currentTotal) {
     return { reason: "price", product: { ...current, units: previous.units }, previousTotal, currentTotal };
   }
-}
-
-export function updateShoppingPlan(previous: Basket, basket: Basket) {
-  if (!previous.shoppingPlan || !basket.meals.length && !basket.products.length) return undefined;
-  const entries = makeShoppingPlan({ ...basket, ingredientProducts: [] });
-  if (entries.length > 480) return undefined;
-  const saved = new Map(previous.shoppingPlan.map(line => [line.key, line]));
-  const extras = new Map(previous.products.map(product => [product.id, product.units]));
-  return entries.map(line => {
-    const old = saved.get(line.key);
-    if (!old) return line;
-    if (!line.need && line.product) return extras.get(line.product.id) === line.product.units ? old : line;
-    if (line.need?.quantity === old.need?.quantity) return old;
-    if (!line.need) return line;
-    const stock = Math.min(line.need.quantity, old.stock ?? 0);
-    const product = old.product;
-    const size = product && packageSize(product.format, line.need.unit);
-    const packs = size ? packageCount(remaining({ ...line, stock }), size) : 0;
-    return { ...line, stock, skipped: remaining({ ...line, stock }) === 0,
-      product: product && packs >= 1 && packs <= 99 ? { ...product, units: packs } : null };
-  });
 }

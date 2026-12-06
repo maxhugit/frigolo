@@ -1,5 +1,12 @@
 export const releases = [
   {
+    version: "0.3.9",
+    date: "6 décembre 2026",
+    changes: ["Réutilisation des équivalents Auchan choisis ou achetés et repères de semaine dans la liste des commandes.",
+      "Panier de la semaine sélectionnée dans Commande, modifiable à la première étape et verrouillé dès la préparation de la liste de courses.",
+      "Panier agrandi avec les photos des menus et des produits, et réglage des portions accessible depuis chaque ligne."],
+  },
+  {
     version: "0.3.8",
     date: "6 décembre 2026",
     changes: ["Retour aux étapes Commande et Courses avant confirmation de l’achat, même après un transfert vers Auchan."],

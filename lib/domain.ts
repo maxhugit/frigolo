@@ -91,6 +91,7 @@ export const shoppingPlanSchema = z.array(shoppingEditsSchema.extend({
   key: z.string().min(1).max(240),
   label: z.string().min(1).max(100),
   saving: z.number().int().positive().optional(),
+  habitual: z.boolean().optional(),
   need: z.object({ quantity: z.number().positive(), unit: z.enum(["g", "ml", "pièce"]) }).optional(),
 })).max(480);
 export type ShoppingLine = z.infer<typeof shoppingPlanSchema>[number];
@@ -132,7 +133,7 @@ export const basketSchema = z.object({
 export type Basket = z.infer<typeof basketSchema>;
 export type Meal = Basket["meals"][number];
 export type Product = Basket["products"][number];
-export type Versioned = { basket: Basket; revision: number };
+export type Versioned = { basket: Basket; revision: number; mealImages?: Record<string, string> };
 export type OrderHistoryEntry = { week: string } & Basket["purchases"][number];
 export type ShoppingHistory = { favorites: Product[]; purchased: Product[]; orders: OrderHistoryEntry[]; nextOffset: number | null };
 export const emptyBasket = (): Basket => ({ meals: [], products: [], validated: false, purchases: [], ingredientProducts: [] });
