@@ -35,6 +35,14 @@ Le fichier Compose écoute sur localhost par défaut. Pour servir la PWA via un 
 
 ## Intégrations
 
+### Catalogue Auchan
+
+Configure `AUCHAN_SELLER_ID` avec l’identifiant du vendeur Auchan pour la livraison. Pour Auchan Épagny, utilise `bd3a8704-718d-4b8d-b4c7-62aa205a479f`. Frigolo affiche les offres de ce vendeur en livraison avec leurs images, prix et conditionnements. Il classe les favoris correspondants avant les produits déjà achetés. Quand Auchan est configuré, la recherche utilise son catalogue.
+
+Le volume privé `frigolo-auchan` conserve le profil de connexion et le cookie. Crée un fichier `credentials.json` dans ce volume, avec les champs JSON `email` et `password`. Donne-lui le mode `0600` et l’utilisateur du conteneur comme propriétaire. `AUCHAN_CREDENTIALS_FILE` désigne ce fichier et `AUCHAN_SESSION_DIR` désigne le volume. Les identifiants restent sur Unraid.
+
+À la première recherche ou quand la session expire, Chromium ouvre la page de connexion officielle Auchan. Après connexion, Frigolo vérifie les offres du magasin avant d’enregistrer la session. Si Auchan exige une vérification par code ou bloque la connexion, Frigolo indique que la session doit être reconnectée. Pour réutiliser une session autorisée existante, monte un fichier privé contenant son en-tête Cookie et configure `AUCHAN_SEED_COOKIE_FILE`. Pour vérifier l’ouverture de session depuis le conteneur, utilise `docker compose exec frigolo node scripts/auchan-login.mjs`.
+
 ### Catalogue Carrefour
 
 Frigolo utilise la recherche en lecture seule de [Carrefour Agent Connect](https://www.carrefour.fr/services/carrefour-agent-connect). Une fois l’accès partenaire obtenu, configure ces variables côté serveur dans le conteneur :

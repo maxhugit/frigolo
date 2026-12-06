@@ -201,11 +201,15 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
           setError("Ta session Frigolo a expiré. Reconnecte-toi pour chercher des produits.");
           return;
         }
-        if (!response.ok) throw Error();
+        if (!response.ok) {
+          const data = await response.json().catch(() => null);
+          if (!controller.signal.aborted) setCatalogueError(data?.error ?? "Le catalogue est indisponible.");
+          return;
+        }
         const result = await response.json() as CatalogueResult;
         if (!controller.signal.aborted) setCatalogue(result);
       } catch {
-        if (!controller.signal.aborted) setCatalogueError("Le catalogue Carrefour est indisponible.");
+        if (!controller.signal.aborted) setCatalogueError("Le catalogue est indisponible.");
       } finally {
         if (!controller.signal.aborted) setCatalogueBusy(false);
       }
@@ -247,10 +251,11 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
   const count = basket.meals.length + basket.products.reduce((total, item) => total + item.units, 0);
   const ingredients = ingredientsFor(basket.meals);
   const toCook = basket.purchases.flatMap(purchase => purchase.meals.filter(meal => !meal.done).map(meal => ({ purchase, meal })));
-  const sampleTotal = basket.products.filter(product => !product.id.startsWith("carrefour-"))
+  const productTotal = (prefix: string) => basket.products.filter(product => product.id.startsWith(prefix))
     .reduce((sum, product) => sum + (product.cents ?? 0) * product.units, 0);
-  const carrefourTotal = basket.products.filter(product => product.id.startsWith("carrefour-"))
-    .reduce((sum, product) => sum + (product.cents ?? 0) * product.units, 0);
+  const sampleTotal = productTotal("demo-");
+  const carrefourTotal = productTotal("carrefour-");
+  const auchanTotal = productTotal("auchan-");
   const weekly = weeklyMenus?.week === week ? weeklyMenus : null;
   const readyImages = new Set(weekly?.readyImages);
   const visibleRecipes = [...(generated[week] ?? []), ...(weekly?.recipes ?? [])].filter(recipe =>
@@ -263,7 +268,8 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
   const favoriteFor = (product: Product) => shopping?.favorites.find(item => sameProduct(item, product));
   const wasPurchased = (product: Product) => shopping?.purchased.some(item => sameProduct(item, product));
   const demo = catalogue?.source === "demo";
-  const liveSearch = catalogue?.source === "carrefour" && query.length > 0;
+  const liveCatalogue = catalogue && catalogue.source !== "demo" ? catalogue : null;
+  const liveSearch = liveCatalogue && query.length > 0;
   const savedProducts = [...(shopping?.purchased ?? []), ...(shopping?.favorites ?? []), ...basket.products]
     .map(product => demo ? product : { ...product, cents: null });
   const localProducts = [...new Map<string, ProductListing>([
@@ -272,7 +278,7 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
     const label = productSearchText(`${product.name} ${product.format}`);
     return query.every(word => label.includes(word));
   });
-  const products = (liveSearch ? catalogueBusy || catalogueError ? [] : [...catalogue.products] : localProducts)
+  const products = (liveSearch ? catalogueBusy || catalogueError ? [] : [...liveCatalogue.products] : localProducts)
     .sort((a, b) => Number(Boolean(favoriteFor(b))) - Number(Boolean(favoriteFor(a))) ||
       Number(Boolean(wasPurchased(b))) - Number(Boolean(wasPurchased(a))));
 
@@ -506,7 +512,7 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
         {page === "Produits" && <>
           <div className="heading"><div><h1>Produits</h1>
             {demo && <p>Catalogue de démonstration</p>}
-            {catalogue?.source === "carrefour" && <p>{catalogue.store} · {catalogue.service === "LAD" ? "Livraison" : "Drive"}</p>}
+            {liveCatalogue && <p>{liveCatalogue.store} · {liveCatalogue.service === "LAD" ? "Livraison" : "Drive"}</p>}
           </div>
           <button className="button" disabled={busy} onClick={() => { setFormError(""); setDialog("product"); }}><Plus size={17} /> Saisir un produit</button></div>
           <label className="search"><Search size={20} /><span className="sr-only">Rechercher un produit</span><input type="search" maxLength={100} value={search} onChange={event => setSearch(event.target.value)} placeholder="Lait, pommes, lessive…" /></label>
@@ -535,8 +541,8 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
             })}
           </div>
           {!products.length && !catalogueBusy && !catalogueError && <p className="empty">
-            {catalogue?.source === "carrefour" && search.trim().length < 2
-              ? "Saisis au moins deux caractères pour chercher chez Carrefour." : "Aucun produit ne correspond à cette recherche."}
+            {liveCatalogue && search.trim().length < 2
+              ? "Saisis au moins deux caractères pour chercher dans le catalogue." : "Aucun produit ne correspond à cette recherche."}
           </p>}
         </>}
 
@@ -550,6 +556,7 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
               <li key={item.id}><span>{item.name} · {item.format}</span><strong>× {item.units}</strong></li>)}</ul></>}
             {sampleTotal > 0 && <p className="muted small">Produits de démonstration {euro(sampleTotal)}. Ingrédients et livraison sans prix vérifié.</p>}
             {carrefourTotal > 0 && <p className="muted small">Produits Carrefour · {euro(carrefourTotal)} aux prix relevés lors de l’ajout. Hors ingrédients et livraison.</p>}
+            {auchanTotal > 0 && <p className="muted small">Produits Auchan · {euro(auchanTotal)} aux prix relevés lors de l’ajout. Hors ingrédients et livraison.</p>}
           </div>
           <div className="surface order-box"><h2>{basket.validated ? "Panier validé" : "Validation de la semaine"}</h2>
             <p className="muted">Télécharge la liste après validation. Quand les courses sont faites, confirme l’achat pour retrouver les repas dans À cuisiner.</p>

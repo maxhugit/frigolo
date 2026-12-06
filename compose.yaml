@@ -5,12 +5,17 @@ services:
     environment:
       FRIGOLO_WEEKLY_MENUS: "1"
       FRIGOLO_RECIPE_IMAGES: "1"
+      AUCHAN_SELLER_ID: "${AUCHAN_SELLER_ID:-}"
+      AUCHAN_SESSION_DIR: /app/auchan
+      AUCHAN_CREDENTIALS_FILE: /app/auchan/credentials.json
     ports:
       - "${FRIGOLO_BIND:-127.0.0.1}:3000:3000"
     volumes:
       - frigolo-data:/app/data
       - frigolo-codex:/app/codex
+      - frigolo-auchan:/app/auchan
 
 volumes:
   frigolo-data:
   frigolo-codex:
+  frigolo-auchan:

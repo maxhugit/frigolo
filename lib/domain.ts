@@ -91,13 +91,17 @@ export function productKey(product: Pick<Product, "name" | "format">) {
   return JSON.stringify([normalize(product.name), normalize(product.format)]);
 }
 
+function productCatalogue(product: Product) {
+  return product.id.match(/^(auchan|carrefour)-/)?.[1];
+}
+
 export function productIdentity(product: Product) {
-  return product.id.startsWith("carrefour-") ? product.id : productKey(product);
+  return productCatalogue(product) ? product.id : productKey(product);
 }
 
 export function sameProduct(a: Product, b: Product) {
-  return a.id.startsWith("carrefour-") && b.id.startsWith("carrefour-")
-    ? a.id === b.id : productKey(a) === productKey(b);
+  const catalogue = productCatalogue(a);
+  return catalogue && catalogue === productCatalogue(b) ? a.id === b.id : productKey(a) === productKey(b);
 }
 
 export function productSearchText(text: string) {

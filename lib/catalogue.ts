@@ -3,7 +3,7 @@ import type { Product } from "./domain";
 export type ProductListing = Product & { image?: string; unitPrice?: string };
 export type CatalogueResult =
   | { source: "demo"; products: ProductListing[] }
-  | { source: "carrefour"; store: string; service: "LAD" | "DRIVE"; products: ProductListing[] };
+  | { source: "auchan" | "carrefour"; store: string; service: "LAD" | "DRIVE"; products: ProductListing[] };
 
 export const sampleProducts = [
   { id: "demo-1", name: "Lait demi-écrémé UHT", format: "Brique · 1 L", cents: 112, unitPrice: "1,12 €/L" },
