@@ -35,4 +35,16 @@ Le fichier Compose écoute sur localhost par défaut. Pour servir la PWA via un 
 
 ## Intégrations
 
-Les suggestions initiales et le catalogue sont des exemples intégrés. Les prix de démonstration ne sont pas un devis. Le flux réel Carrefour dépend d’un accès Agent Connect. La génération automatique dépend d’une autorisation IA dédiée au service hébergé. La validation du panier est enregistrée localement.
+Les suggestions initiales et le catalogue sont des exemples intégrés. Les prix de démonstration ne sont pas un devis. Le flux réel Carrefour dépend d’un accès Agent Connect. La validation du panier est enregistrée localement.
+
+### Génération des menus avec Codex
+
+Le conteneur inclut Codex CLI. Pour activer la génération, connecte ton compte ChatGPT une seule fois dans le conteneur dédié.
+
+```sh
+docker compose exec frigolo codex login --device-auth
+```
+
+Autorise au préalable la connexion par code d’appareil dans les paramètres de sécurité ChatGPT. Ouvre le lien affiché par le terminal et saisis le code sur le site OpenAI. Le volume `frigolo-codex` conserve cette connexion. Il doit rester privé et séparé du volume de n’importe quelle autre installation Codex.
+
+Dans **Menus**, clique sur **Générer des menus**. Frigolo envoie tes filtres et exclusions à Codex et ajoute les suggestions à l’écran pour que tu puisses les sélectionner. L’application protégée doit rester réservée au titulaire qui autorise la génération avec son compte ChatGPT. Les calories générées sont indicatives.

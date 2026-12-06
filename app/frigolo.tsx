@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Image from "next/image";
-import { ArrowDownToLine, ArrowRight, BookOpen, CalendarDays, Check, ChevronLeft, ChevronRight, Plus, Search, ShoppingBag, ShoppingBasket, Utensils, X } from "lucide-react";
+import { ArrowDownToLine, ArrowRight, BookOpen, CalendarDays, Check, ChevronLeft, ChevronRight, Plus, Search, ShoppingBag, ShoppingBasket, Sparkles, Utensils, X } from "lucide-react";
 import { z } from "zod";
 import { sampleProducts, suggestions } from "@/lib/catalogue";
 import { emptyBasket, euro, ingredientsFor, moments, quantity, recipeSchema, shiftWeek, weekLabel, type Basket, type Meal, type Moment, type Product, type Suggestion, type Versioned } from "@/lib/domain";
@@ -68,8 +68,12 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
   const [vegetarian, setVegetarian] = useState(false);
   const [search, setSearch] = useState("");
   const [imported, setImported] = useState<Suggestion[]>([]);
+  const [generated, setGenerated] = useState<Suggestion[]>([]);
+  const [exclusions, setExclusions] = useState("");
+  const [generating, setGenerating] = useState(false);
+  const [generationError, setGenerationError] = useState("");
   const [importText, setImportText] = useState("");
-  const [dialog, setDialog] = useState<"import" | "product" | null>(null);
+  const [dialog, setDialog] = useState<"import" | "product" | "generate" | null>(null);
   const [formError, setFormError] = useState("");
   const [mobileCart, setMobileCart] = useState(false);
   const [recipeDetail, setRecipeDetail] = useState<Meal | null>(null);
@@ -108,7 +112,7 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
   const ingredients = ingredientsFor(basket.meals);
   const toCook = basket.purchases.flatMap(purchase => purchase.meals.filter(meal => !meal.done).map(meal => ({ purchase, meal })));
   const sampleTotal = basket.products.reduce((sum, product) => sum + (product.cents ?? 0) * product.units, 0);
-  const visibleRecipes = [...imported, ...suggestions].filter(recipe =>
+  const visibleRecipes = [...generated, ...imported, ...suggestions].filter(recipe =>
     (moment === "Tous" || moment === recipe.moment) &&
     (!calories || recipe.calories !== null && recipe.calories <= Number(calories)) &&
     (!time || recipe.minutes <= Number(time)) && (!vegetarian || recipe.vegetarian)
@@ -161,6 +165,23 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
     const existing = basket.meals.some(meal => meal.id === selected.id);
     const meals = existing ? basket.meals.map(meal => meal.id === selected.id ? selected : meal) : [...basket.meals, selected];
     if (await save({ ...basket, meals, validated: false }, "Repas enregistré dans la semaine.")) setSelected(null);
+  }
+  async function generateMenus(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (generating) return;
+    setGenerating(true); setGenerationError(""); setNotice("");
+    try {
+      const result = await fetch("/api/suggestions", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ moment: moment === "Tous" ? null : moment,
+          maxCalories: calories ? Number(calories) : null, maxMinutes: time ? Number(time) : null, vegetarian, exclusions }) });
+      const value = await result.json();
+      if (!result.ok) throw Error(value.error || "La génération a échoué.");
+      const recipes = z.array(recipeSchema).min(1).max(3).parse(value.recipes);
+      setGenerated(items => [...recipes, ...items].slice(0, 30));
+      setDialog(null); setNotice(`${recipes.length} suggestion(s) ajoutée(s). Les calories générées sont estimées.`);
+    } catch (reason) {
+      setGenerationError(reason instanceof Error ? reason.message : "La génération a échoué.");
+    } finally { setGenerating(false); }
   }
   function importRecipes(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -236,7 +257,10 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
         {notice && <p className="feedback" role="status">{notice}</p>}
         {page === "Menus" && <>
           <div className="heading"><div><h1>Menus de la semaine</h1><p>Choisis les repas que tu veux préparer.</p></div>
-            <button className="button" onClick={() => { setFormError(""); setDialog("import"); }}>Importer des recettes</button></div>
+            <div className="order-actions">
+              <button className="button" onClick={() => { setFormError(""); setDialog("import"); }}>Importer des recettes</button>
+              <button className="button primary" onClick={() => { setGenerationError(""); setDialog("generate"); }}><Sparkles size={17} /> Générer des menus</button>
+            </div></div>
           <div className="filters">
             <div className="chips" aria-label="Moment suggéré">{(["Tous", ...moments] as const).map(name =>
               <button key={name} aria-pressed={moment === name} onClick={() => setMoment(name)}>{name}</button>)}</div>
@@ -341,6 +365,15 @@ export function Frigolo({ thisWeek, initialWeek }: { thisWeek: string; initialWe
         </div>
         {error && <p role="alert" className="error">{error}</p>}
         <button className="button primary full" disabled={busy}>Enregistrer dans la semaine</button>
+      </form>
+    </Modal>}
+    {dialog === "generate" && <Modal title="Générer des menus" onClose={() => { if (!generating) setDialog(null); }}>
+      <form className="dialog-form" onSubmit={generateMenus}>
+        <p className="muted">Codex utilise les filtres sélectionnés. La génération utilise le compte ChatGPT connecté à Frigolo.</p>
+        <label>Ingrédients à éviter<input value={exclusions} onChange={event => setExclusions(event.target.value)} maxLength={180} placeholder="Par exemple, champignons et olives" disabled={generating} /></label>
+        {generationError && <p role="alert" className="error">{generationError}</p>}
+        {generating && <p role="status">Codex prépare tes recettes…</p>}
+        <button className="button primary full" disabled={generating}><Sparkles size={17} /> {generating ? "Génération en cours" : "Suggérer trois menus"}</button>
       </form>
     </Modal>}
     {dialog === "import" && <Modal title="Importer des recettes" onClose={() => setDialog(null)}>
