@@ -32,6 +32,17 @@ function productImage(source?: string) {
   } catch {}
 }
 
+function unitPriceFromFormat(cents: number | null, format: string) {
+  const parsed = format.match(/^(?:(\d+)\s*[x×]\s*)?(\d+(?:[,.]\d+)?)\s*(kg|g|l|cl|ml)$/i);
+  if (cents === null || !parsed) return;
+  const quantity = Number(parsed[1] ?? 1) * Number(parsed[2].replace(",", "."));
+  if (quantity <= 0) return;
+  const unit = parsed[3].toLowerCase();
+  const scale = unit === "cl" ? 100 : unit === "g" || unit === "ml" ? 1000 : 1;
+  const amount = (cents * scale / (100 * quantity)).toFixed(2).replace(".", ",");
+  return `${amount} €/${unit === "kg" || unit === "g" ? "kg" : "L"}`;
+}
+
 export function parseAuchanPage(html: string, sellerId: string) {
   const $ = load(html);
   const products = new Map<string, ProductListing>();
@@ -75,7 +86,7 @@ export function parseAuchanPage(html: string, sellerId: string) {
       : undefined;
     products.set(id, { id, name: name.slice(0, 100), format: (format || "Format non renseigné").slice(0, 60), units: 1,
       cents: cents != null && cents <= 100_000 ? cents : null,
-      unitPrice: unitPrice?.replace(/\s+/g, " "),
+      unitPrice: unitPrice?.replace(/\s+/g, " ") ?? unitPriceFromFormat(cents, format),
       image,
       auchanOffer,
       ...(online ? { auchanShipping: { seller: seller.slice(0, 100) || undefined, delivery: delivery.slice(0, 100) || undefined } } : {}),
