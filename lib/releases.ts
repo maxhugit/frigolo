@@ -1,5 +1,14 @@
 export const releases = [
   {
+    version: "0.3.11",
+    date: "6 décembre 2026",
+    changes: ["Les photos des produits Auchan apparaissent dans le mode Courses, à côté des cases à cocher.",
+      "Les menus et les produits d’un brouillon peuvent être modifiés ou retirés directement dans Commande ou dans le panier.",
+      "Les fiches ouvertes depuis un ingrédient affichent la photo de la recette.",
+      "Les actions du panier Auchan déjà rempli sont regroupées sur une seule rangée.",
+      "Les suggestions personnalisées sont enregistrées pour la semaine choisie, avec un nombre de recettes réglable et des consignes libres."],
+  },
+  {
     version: "0.3.10",
     date: "6 décembre 2026",
     changes: ["Accès aux recettes associées à chaque ingrédient depuis la recherche d’un équivalent Auchan.",

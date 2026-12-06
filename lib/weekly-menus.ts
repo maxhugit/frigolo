@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { db } from "./database";
-import { mealCategories, mondayInParis, recipeCategory, recipeCooking, recipeSchema, shiftWeek, usesUnavailableCooking, weeklyMenuCount, type MealCategory, type Moment, type Recipe } from "./domain";
+import { maxCustomMenusPerRequest, mealCategories, mondayInParis, recipeCategory, recipeCooking, recipeSchema, shiftWeek, usesUnavailableCooking, weeklyMenuCount, type MealCategory, type Moment, type Recipe } from "./domain";
 import { codexConnected, generateRecipes } from "./menu-generation";
 
 const batches: { moment: Moment; category: MealCategory; cookit?: number }[] = [
@@ -20,6 +20,17 @@ export function readWeeklyMenus(week: string) {
     completedBatches: Number(row.completed_batches),
     recipes: recipesSchema.parse(JSON.parse(String(row.content))),
   } : { completedBatches: 0, recipes: [] };
+}
+
+const customBatchSchema = z.array(recipeSchema).max(maxCustomMenusPerRequest);
+
+export function readCustomWeeklyMenus(week: string) {
+  return db().prepare("SELECT content FROM custom_weekly_menu_batches WHERE week = ? ORDER BY id DESC")
+    .all(week).flatMap(row => customBatchSchema.parse(JSON.parse(String(row.content))));
+}
+
+export function addCustomWeeklyMenus(week: string, recipes: Recipe[]) {
+  db().prepare("INSERT INTO custom_weekly_menu_batches (week, content) VALUES (?, ?)").run(week, JSON.stringify(recipes));
 }
 
 async function prepareWeek(week: string) {

@@ -22,6 +22,10 @@ export function db() {
       CREATE TABLE IF NOT EXISTS weekly_menus (
         week TEXT PRIMARY KEY, completed_batches INTEGER NOT NULL, content TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS custom_weekly_menu_batches (
+        id INTEGER PRIMARY KEY, week TEXT NOT NULL, content TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS custom_weekly_menu_batches_by_week ON custom_weekly_menu_batches (week, id);
       CREATE TABLE IF NOT EXISTS recipe_images (
         id TEXT PRIMARY KEY, week TEXT NOT NULL, recipe TEXT NOT NULL,
         status TEXT NOT NULL DEFAULT 'pending', retry_at INTEGER NOT NULL DEFAULT 0

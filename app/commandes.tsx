@@ -9,7 +9,7 @@ import { euro, ingredientKey, ingredientsFor, quantity, relativeWeekLabel, weekL
 import { makeShoppingPlan, packageCount, packageSize, remaining } from "@/lib/shopping-plan";
 import { packContentsLabel, packFormat, withOfferPresentation } from "@/lib/pack-contents";
 
-import { BasketThumbnail } from "./basket-thumbnail";
+import { BasketRow } from "./basket-row";
 import { RecipeDetails } from "./recipe-details";
 
 type Action = "purchase" | "prepare" | "suggest" | "send" | "edit" | "verify" | "review" | "apply_review" | "reopen";
@@ -21,6 +21,10 @@ type Props = {
   currentWeek: string;
   sessionVersion: number;
   basketChanges: number;
+  draftBusy: boolean;
+  onDraftMeal: (week: string, meal: Meal) => void;
+  onDraftProduct: (week: string, product: Product) => void;
+  onDraftRemove: (week: string, kind: "meals" | "products", id: string) => void;
   onSelection: (selection: OrderBasketSelection | null) => void;
   basketTarget: string | null;
   onBasketTargetHandled: () => void;
@@ -45,10 +49,10 @@ function estimate(order: Order) {
   return { amount: euro(knownTotal), label: incomplete ? "Sous-total connu" : "Estimation hors livraison" };
 }
 
-function OrderDialog({ title, children, close }: { title: string; children: ReactNode; close: () => void }) {
+function OrderDialog({ title, children, close, className }: { title: string; children: ReactNode; close: () => void; className?: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { dialog.current?.showModal(); }, []);
-  return <dialog ref={dialog} aria-label={title} onCancel={event => { event.preventDefault(); event.stopPropagation(); close(); }}>
+  return <dialog ref={dialog} className={className} aria-label={title} onCancel={event => { event.preventDefault(); event.stopPropagation(); close(); }}>
     <div className="dialog-heading"><h2>{title}</h2><button className="icon-button" onClick={close} aria-label="Fermer"><X size={18} /></button></div>
     {children}
   </dialog>;
@@ -74,9 +78,9 @@ function OrderProductPrice({ product }: { product: Pick<Product, "cents" | "form
   </span>;
 }
 
-function LinePicker({ line, meals, status, sessionVersion, choose, onVerification, onLogin }: {
+function LinePicker({ line, meals, mealImages, status, sessionVersion, choose, onVerification, onLogin }: {
   status?: OrderOfferStatus;
-  line: ShoppingLine; meals: Meal[]; sessionVersion: number; choose: (changes: Pick<ShoppingLine, "product" | "stock" | "skipped">, remember?: boolean) => void;
+  line: ShoppingLine; meals: Meal[]; mealImages?: Record<string, string>; sessionVersion: number; choose: (changes: Pick<ShoppingLine, "product" | "stock" | "skipped">, remember?: boolean) => void;
   onVerification: Props["onVerification"]; onLogin: Props["onLogin"];
 }) {
   const [text, setText] = useState(line.label);
@@ -187,7 +191,11 @@ function LinePicker({ line, meals, status, sessionVersion, choose, onVerificatio
       <div className="order-related-recipes">
         {relatedMeals.map(({ meal, ingredient }, index) => <details key={meal.id} open={index === 0}>
           <summary><strong>{meal.recipe.title}</strong><span className="muted small">{ingredientAmount(ingredient.quantity, ingredient.unit)}</span></summary>
-          <div className="recipe-detail"><RecipeDetails meal={meal} highlightedIngredient={key} /></div>
+          <div className="recipe-detail">
+            {mealImages?.[meal.id] && <Image className="order-related-photo" src={mealImages[meal.id]} width={600} height={400} alt=""
+              unoptimized onError={event => { event.currentTarget.hidden = true; }} />}
+            <RecipeDetails meal={meal} highlightedIngredient={key} />
+          </div>
         </details>)}
       </div>
     </OrderDialog>}
@@ -260,7 +268,7 @@ function OfferReport({ report, pending, feedback, close, search, apply }: {
   </OrderDialog>;
 }
 
-export function Commandes({ week, currentWeek, sessionVersion, basketChanges, onSelection, basketTarget, onBasketTargetHandled, onBasket, onCook, onVerification, onLogin }: Props) {
+export function Commandes({ week, currentWeek, sessionVersion, basketChanges, draftBusy, onDraftMeal, onDraftProduct, onDraftRemove, onSelection, basketTarget, onBasketTargetHandled, onBasket, onCook, onVerification, onLogin }: Props) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [loading, setLoading] = useState(true);
@@ -612,16 +620,16 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, on
         </header>
         <div className="order-detail-scroll" ref={scroll} tabIndex={0} aria-label="Contenu de la commande">
           {(stage === 0 || stage === 3 && !shopping) && <div className="order-sources">
-            {selected.meals.length > 0 && <section className="order-source"><h3>Menus</h3><ul>{selected.meals.map(meal =>
-              <li key={meal.id}>
-                <BasketThumbnail recipe key={selected.mealImages?.[meal.id]} image={selected.mealImages?.[meal.id]} />
-                <div className="cart-copy"><strong>{meal.recipe.title}</strong><small className="muted">{count(meal.portions, "portion")}</small></div>
-              </li>)}</ul></section>}
-            {selected.products.length > 0 && <section className="order-source"><h3>Produits supplémentaires</h3><ul>{selected.products.map(product =>
-              <li key={product.id}>
-                <BasketThumbnail key={product.image} image={product.image} />
-                <div className="cart-copy"><strong>{product.name}</strong><small className="muted">{lineAmount({ product })}</small></div>
-              </li>)}</ul></section>}
+            {selected.meals.length > 0 && <section className="order-source"><h3>Menus</h3><ul className="cart-list">{selected.meals.map(meal =>
+              <BasketRow key={meal.id} title={meal.recipe.title} detail={count(meal.portions, "portion")} recipe image={selected.mealImages?.[meal.id]}
+                pending={draftBusy || pending} editLabel={`Régler les portions de ${meal.recipe.title}`}
+                edit={stage === 0 ? () => onDraftMeal(selected.week, meal) : undefined}
+                remove={stage === 0 ? () => onDraftRemove(selected.week, "meals", meal.id) : undefined} />)}</ul></section>}
+            {selected.products.length > 0 && <section className="order-source"><h3>Produits supplémentaires</h3><ul className="cart-list">{selected.products.map(product =>
+              <BasketRow key={product.id} title={product.name} detail={`${product.units} × ${product.format}${product.auchanShipping ? " · Expédition séparée" : ""}`} image={product.image}
+                pending={draftBusy || pending} editLabel={`Régler la quantité de ${product.name}, ${product.format}`}
+                edit={stage === 0 ? () => onDraftProduct(selected.week, product) : undefined}
+                remove={stage === 0 ? () => onDraftRemove(selected.week, "products", product.id) : undefined} />)}</ul></section>}
           </div>}
           {stage === 1 && !shopping && <>
             <div className="order-list-heading">
@@ -662,7 +670,8 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, on
           </div>}
           {shopping && <><h3>{stage === 1 ? "Mode courses" : "Liste de courses"}</h3><ul className="order-edit-list">{groceries.map(line => <li key={line.key}>
             <label className="order-check"><input type="checkbox" disabled={stage !== 1} checked={checks.includes(line.key)} onChange={() => toggle(line.key)} />
-              <span>{line.product?.name ?? line.label}</span><strong>{lineAmount(line)}</strong></label>
+              <ProductThumbnail key={line.product?.image} product={line.product} />
+              <span className="order-check-name">{line.product?.name ?? line.label}</span><strong>{lineAmount(line)}</strong></label>
           </li>)}</ul></>}
         </div>
         <div className="order-detail-bottom">
@@ -692,7 +701,7 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, on
             <div className="order-plan-total"><small className="muted">{price.label}</small><strong>{price.amount}</strong></div>
           </div>}
           {(stage !== 1 || shopping) && <div className="order-actions">
-            {stage === 0 && <button className="button primary" disabled={pending} onClick={prepare}><Sparkles size={16} /> Préparer la liste de courses</button>}
+            {stage === 0 && <button className="button primary" disabled={pending || draftBusy} onClick={prepare}><Sparkles size={16} /> Préparer la liste de courses</button>}
             {shopping && <>
               {stage === 1 && <span className="muted small order-total" role="status">{checked}/{groceries.length} lignes dans le chariot</span>}
               <button className="button" onClick={downloadList} aria-label="Télécharger la liste"><ArrowDownToLine size={16} /></button>
@@ -717,18 +726,25 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, on
       close={() => { if (!pending) { setReport(null); setFeedback(""); } }}
       search={line => { setReport(null); setPicker(line); }} apply={keys => applyReview(report, keys)} />}
     {picker && <OrderDialog title={picker.label} close={() => setPicker(null)}>
-      <LinePicker line={picker} meals={selected.meals} status={selected.offerChecks?.[picker.key]} sessionVersion={sessionVersion} onLogin={onLogin}
+      <LinePicker line={picker} meals={selected.meals} mealImages={selected.mealImages} status={selected.offerChecks?.[picker.key]} sessionVersion={sessionVersion} onLogin={onLogin}
         onVerification={verification => { setPicker(null); onVerification(verification); }}
         choose={(change, remember) => { setPicker(null); void edit(picker, change, remember); }} />
     </OrderDialog>}
-    {guard && <OrderDialog title="Le panier Auchan n’est pas vide" close={() => setGuard(null)}>
+    {guard && <OrderDialog title="Le panier Auchan n’est pas vide" className="order-cart-guard" close={() => setGuard(null)}>
       <div className="dialog-form">
-        <p>Ton panier contient déjà {count(guard.count, "ligne")}. Les produits de cette liste s’ajouteront aux articles et aux quantités déjà présents.</p>
+        <div className="order-cart-warning"><TriangleAlert size={20} aria-hidden="true" />
+          <p>Ton panier contient déjà <strong>{count(guard.count, "ligne")}</strong>. Les produits et les quantités de cette liste s’y ajouteront.</p>
+        </div>
         {selected.auchanReopened && <p className="muted small">Les articles d’un envoi précédent peuvent encore être présents. Vérifie les quantités chez Auchan avant de transférer à nouveau.</p>}
-        <div className="order-actions">
-          {selected.auchanReopened && <a className="button" href={cartUrl} target="_blank" rel="noopener noreferrer">Voir le panier Auchan</a>}
-          <button className="button" onClick={() => setGuard(null)}>Annuler</button>
-          <button className="button primary" onClick={() => send(guard.fingerprint)}>Je transfère quand même</button></div>
+        <div className="order-cart-guard-actions">
+          <a className="button" href={cartUrl} target="_blank" rel="noopener noreferrer" aria-label="Voir le panier Auchan">
+            <ShoppingBag size={16} aria-hidden="true" /> <span>Panier Auchan</span>
+          </a>
+          <button type="button" className="button" onClick={() => setGuard(null)}><X size={16} aria-hidden="true" /> <span>Annuler</span></button>
+          <button type="button" className="button primary" aria-label="Je transfère quand même" onClick={() => send(guard.fingerprint)}>
+            <Send size={16} aria-hidden="true" /> <span>Transférer</span>
+          </button>
+        </div>
       </div>
     </OrderDialog>}
     {returnStep && <OrderDialog title={returnStep === "order" ? "Revenir à Commande" : "Revenir aux courses"} close={() => { if (!pending) setReturnStep(null); }}>
