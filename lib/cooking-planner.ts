@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { moments, recipeMoment, type Meal, type Moment } from "./domain";
+import { mealSchema, moments, mondaySchema, recipeMoment, type Meal, type Moment } from "./domain";
 
 export const cookingWindow = 10;
 const slot = z.object({ date: z.iso.date(), moment: z.enum(moments) });
@@ -13,14 +13,17 @@ export const cookingProgress = z.object({
 export const cookingChange = z.discriminatedUnion("action", [
   slot.extend({ action: z.literal("plan") }),
   z.object({ action: z.literal("unplan") }),
-  z.object({ action: z.literal("step"), index: z.number().int().min(0).max(14), checked: z.boolean() }),
+  z.object({ action: z.literal("step"), index: z.number().int().min(0).max(14), checked: z.boolean(), text: z.string().max(500).optional() }),
   z.object({ action: z.literal("done") }),
   z.object({ action: z.literal("cancel") }),
 ]);
 export type CookingChange = z.infer<typeof cookingChange>;
 export type CookingProgress = z.infer<typeof cookingProgress>;
-export type CookingMeal = { week: string; purchaseId: string; meal: Meal; photo?: string; progress: CookingProgress };
-export const cookingMealKey = (item: Pick<CookingMeal, "purchaseId" | "meal">) => item.purchaseId + ":" + item.meal.id;
+export const cookingMealSchema = z.object({
+  week: mondaySchema, purchaseId: z.uuid().optional(), meal: mealSchema, photo: z.string().optional(), progress: cookingProgress,
+});
+export type CookingMeal = z.infer<typeof cookingMealSchema>;
+export const cookingMealKey = (item: Pick<CookingMeal, "purchaseId" | "meal">) => (item.purchaseId ?? "direct") + ":" + item.meal.id;
 
 export function cookingMealMoment(meal: Meal): Moment {
   return meal.moment === meal.recipe.moment ? recipeMoment(meal.recipe) : meal.moment;

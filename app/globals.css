@@ -399,7 +399,6 @@ dialog::backdrop{background:var(--scrim)}
 .cooking-planner{display:grid;gap:14px;min-width:0}
 .cooking-toolbar,.cooking-controls,.cooking-view-switch{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .cooking-toolbar{justify-content:space-between}
-.cooking-toolbar h1{font-size:clamp(1.45rem,3vw,2rem);margin:0}
 .cooking-view-switch [aria-pressed=true]{background:var(--soft);color:var(--accent)}
 .cooking-desktop{display:grid;gap:5px;min-width:0}
 .cooking-scroll{min-width:0;max-width:100%;overflow-x:auto;border:1px solid var(--border);border-radius:10px;background:var(--paper)}
@@ -463,6 +462,7 @@ dialog::backdrop{background:var(--scrim)}
 .cooking-screen-header,.cooking-screen-actions{flex:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px clamp(12px,4vw,36px);background:var(--paper)}
 .cooking-screen-header{border-bottom:1px solid var(--border)}
 .cooking-screen-actions{border-top:1px solid var(--border);padding-bottom:max(10px,env(safe-area-inset-bottom))}
+.cooking-screen-actions .cooking-help{margin-inline-start:auto}
 .cooking-screen-scroll{min-height:0;flex:1;overflow:auto;overscroll-behavior:contain}
 .cooking-screen-content{margin:auto;max-width:1120px;padding:14px clamp(12px,4vw,30px);display:grid;gap:11px}
 .cooking-screen-content h1{margin:0;font-size:clamp(1.35rem,4vw,2.1rem)}

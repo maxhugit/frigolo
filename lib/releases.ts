@@ -1,5 +1,11 @@
 export const releases = [
   {
+    version: "0.3.22",
+    date: "7 décembre 2026",
+    changes: ["Aide dans la recette à cuisiner pour poser des questions, signaler un ingrédient manquant et adapter le repas en cours.",
+      "Recette en direct à partir des ingrédients disponibles, ajoutée au planning d’aujourd’hui."],
+  },
+  {
     version: "0.3.21",
     date: "7 décembre 2026",
     changes: ["Personnalisation d’un menu par conversation, aperçu de la recette adaptée et génération d’une photo pour la variante enregistrée."],

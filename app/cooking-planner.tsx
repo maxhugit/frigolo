@@ -1,12 +1,13 @@
 "use client";
 
-import { ArrowLeft, CalendarDays, Check, ChefHat, ChevronLeft, ChevronRight, Coffee, Cookie, List, Moon, Plus, Sun, X } from "lucide-react";
+import { ArrowLeft, CalendarDays, Check, ChefHat, ChevronLeft, ChevronRight, CircleHelp, Coffee, Cookie, List, Moon, Plus, Sparkles, Sun, X } from "lucide-react";
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { cookingDateLabel, cookingDayName, cookingMealKey, cookingMealMoment, cookingWindow, type CookingChange, type CookingMeal, type CookingProgress } from "@/lib/cooking-planner";
-import { dateInParis, moments, shiftWeek, type Moment } from "@/lib/domain";
+import { dateInParis, moments, shiftWeek, type Moment, type Recipe } from "@/lib/domain";
 import { BatchCooking } from "./batch-cooking";
 import { CookingMealImage, CookingSteps } from "./cooking-recipe";
 import { RecipeDetails } from "./recipe-details";
+import { RecipePersonalization } from "./recipe-personalization";
 
 const momentIcons = { Matin: Coffee, Midi: Sun, Goûter: Cookie, Soir: Moon };
 const utc = (date: string) => new Date(date + "T00:00:00Z");
@@ -14,11 +15,14 @@ const dateLabel = (date: string) => cookingDateLabel.format(utc(date));
 const dayLabel = (date: string) => cookingDayName.format(utc(date));
 const nameOf = (item: CookingMeal) => item.meal.recipe.title;
 
-function RecipeScreen({ item, close, change, busy, error }: {
+function RecipeScreen({ item, close, change, applyRecipe, busy, error }: {
   item: CookingMeal; close: () => void; change: (item: CookingMeal, action: CookingChange) => void; busy: boolean; error: string;
+  applyRecipe: (recipe: Recipe, progress: CookingProgress) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [confirm, setConfirm] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [adapted, setAdapted] = useState(false);
   const steps = item.meal.recipe.steps ?? [];
   const done = item.progress.status === "done";
   useEffect(() => { dialog.current?.showModal(); }, []);
@@ -27,7 +31,7 @@ function RecipeScreen({ item, close, change, busy, error }: {
     dialog.current?.close();
     close();
   }
-  return <dialog className="cooking-fullscreen" ref={dialog} aria-label={nameOf(item)} onCancel={event => {
+  return <><dialog className="cooking-fullscreen" ref={dialog} aria-label={nameOf(item)} onCancel={event => {
     event.preventDefault();
     dismiss();
   }}>
@@ -38,6 +42,7 @@ function RecipeScreen({ item, close, change, busy, error }: {
       <div className="cooking-screen-content">
         <h1>{nameOf(item)}</h1>
         {done && <strong className="cooking-done"><Check size={18} /> Réalisé</strong>}
+        {adapted && <p className="feedback" role="status">Recette adaptée pour ce repas.</p>}
         {error && <p className="error" role="alert">{error}</p>}
         <div className="cooking-screen-columns">
           <div className="cooking-screen-photo"><CookingMealImage key={item.photo} item={item} /></div>
@@ -57,9 +62,20 @@ function RecipeScreen({ item, close, change, busy, error }: {
         <button className="button primary" disabled={busy} onClick={() => change(item, { action: "done" })}><Check size={17} /> Marquer comme réalisé</button>
         {item.progress.slot && <button className="button" disabled={busy} onClick={() => change(item, { action: "unplan" })}>Déplanifier</button>}
         <button className="button order-clear-cart" disabled={busy} onClick={() => setConfirm(true)}>Annuler le repas</button>
+        <button type="button" className="button cooking-help" disabled={busy} aria-haspopup="dialog" onClick={() => setHelpOpen(true)}>
+          <CircleHelp size={17} aria-hidden="true" /> Aide
+        </button>
       </>}
     </footer>}
-  </dialog>;
+  </dialog>
+    <RecipePersonalization original={item.meal.recipe} portions={item.meal.portions} week={item.week} open={helpOpen}
+      closed={done ? "Ce repas est déjà réalisé." : null} cooking={{ purchaseId: item.purchaseId, mealId: item.meal.id }}
+      onClose={() => setHelpOpen(false)} onSaved={(recipe, progress) => {
+        applyRecipe(recipe, progress);
+        setHelpOpen(false);
+        setAdapted(true);
+      }} />
+  </>;
 }
 
 function ScheduleDialog({ item, date, moment, dates, candidates, close, submit, busy, error }: {
@@ -96,6 +112,7 @@ export function CookingPlanner({ onChange }: { onChange: () => void }) {
   const [dayIndex, setDayIndex] = useState(0);
   const [list, setList] = useState(false);
   const [batchOpen, setBatchOpen] = useState(false);
+  const [directId, setDirectId] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [schedule, setSchedule] = useState<{ item?: CookingMeal; date: string; moment: Moment } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -106,6 +123,7 @@ export function CookingPlanner({ onChange }: { onChange: () => void }) {
   const dragging = useRef<string | null>(null);
   const saving = useRef(false);
   const mutation = useRef(0);
+  const grid = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -154,7 +172,8 @@ export function CookingPlanner({ onChange }: { onChange: () => void }) {
     try {
       const response = await fetch("/api/a-cuisiner", {
         method: "PATCH", redirect: "manual", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ week: item.week, purchaseId: item.purchaseId, mealId: item.meal.id, change: action }),
+        body: JSON.stringify({ week: item.week, purchaseId: item.purchaseId, mealId: item.meal.id,
+          change: action.action === "step" ? { ...action, text: item.meal.recipe.steps?.[action.index] } : action }),
       });
       const result = await response.json().catch(() => null) as { error?: string; progress?: CookingProgress } | null;
       if (!response.ok || !result?.progress) throw Error(result?.error ?? "Impossible d’enregistrer le repas.");
@@ -165,7 +184,7 @@ export function CookingPlanner({ onChange }: { onChange: () => void }) {
         setSchedule(null); setSelected(null);
         setNotice({ done: "Repas marqué comme réalisé.", cancel: "Repas annulé.", plan: "Repas planifié.", unplan: "Repas remis dans À planifier." }[action.action]);
       }
-      if (action.action === "done") onChange();
+      if (action.action === "done" && item.purchaseId) onChange();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Impossible d’enregistrer le repas.");
       if (!schedule) setReload(value => value + 1);
@@ -217,9 +236,10 @@ export function CookingPlanner({ onChange }: { onChange: () => void }) {
 
   return <section className="cooking-planner">
     <div className="cooking-toolbar">
-      <h1>À cuisiner</h1>
       <div className="cooking-controls">
-        <button type="button" className="button primary" disabled={!meals || busy} aria-haspopup="dialog"
+        <button type="button" className="button primary" aria-haspopup="dialog"
+          onClick={() => setDirectId(crypto.randomUUID())}><Sparkles size={17} aria-hidden="true" /> Recette en direct</button>
+        <button type="button" className="button" disabled={!meals || busy} aria-haspopup="dialog"
           onClick={() => { setError(""); setBatchOpen(true); }}><ChefHat size={17} /> Batch cooking</button>
         {history > 0 && <button className="button" onClick={() => { setHistory(history + cookingWindow); setDayIndex(0); }}>Plus ancien</button>}
         <button className="button" onClick={() => { setHistory(history ? 0 : cookingWindow - 1); setDayIndex(history ? 0 : cookingWindow - 2); }}>
@@ -234,11 +254,11 @@ export function CookingPlanner({ onChange }: { onChange: () => void }) {
     {notice && <p className="feedback" role="status">{notice}</p>}
     {error && !current && !schedule && !batchOpen && <p className="feedback error" role="alert">{error} <button className="text-button" onClick={() => { setError(""); setReload(value => value + 1); }}>Réessayer</button></p>}
     {!meals && !error && <p role="status">Chargement du planning…</p>}
-    {meals?.length === 0 && <p className="muted">Aucun repas à cuisiner pour le moment. Les repas apparaissent ici après confirmation de l’achat.</p>}
+    {meals?.length === 0 && <p className="muted">Aucun repas à cuisiner pour le moment.</p>}
     {!!meals?.length && <>
       {!list && <div className="cooking-desktop">
         <p className="muted small">10 jours · {cookingDateLabel.formatRange(utc(dates[0]), utc(dates[dates.length - 1]))}</p>
-        <div className="cooking-scroll" tabIndex={0} role="region" aria-label="Planning sur dix jours, défilement horizontal">
+        <div className="cooking-scroll" ref={grid} tabIndex={0} role="region" aria-label="Planning sur dix jours, défilement horizontal">
           <table className="cooking-grid"><thead><tr><th scope="col"><span className="sr-only">Moment</span></th>
             {dates.map(date => <th key={date} data-today={date === today || undefined} scope="col">{dayLabel(date)}<small>{dateLabel(date)}</small></th>)}
           </tr></thead><tbody>
@@ -286,9 +306,28 @@ export function CookingPlanner({ onChange }: { onChange: () => void }) {
           : <p className="muted">Aucun repas à planifier.</p>}
       </section>
     </>}
+    {directId && <RecipePersonalization directId={directId} portions={4} onClose={() => setDirectId(null)}
+      onSaved={item => {
+        mutation.current++;
+        setMeals(items => [item, ...(items ?? []).filter(entry => cookingMealKey(entry) !== cookingMealKey(item))]);
+        setToday(dateInParis());
+        setHistory(0);
+        setDayIndex(0);
+        grid.current?.scrollTo(0, 0);
+        setDirectId(null);
+        setReload(value => value + 1);
+        setNotice("Recette ajoutée au planning d’aujourd’hui.");
+      }} />}
     {batchOpen && <BatchCooking meals={active} today={today} busy={busy} error={error}
       change={change} close={() => { setBatchOpen(false); setError(""); }} />}
-    {current && <RecipeScreen key={selected} item={current} busy={busy} error={error} change={(item, action) => void change(item, action)} close={() => { setSelected(null); setError(""); }} />}
+    {current && <RecipeScreen key={selected} item={current} busy={busy} error={error} change={(item, action) => void change(item, action)}
+      applyRecipe={(recipe, progress) => {
+        mutation.current++;
+        setError("");
+        setMeals(items => items?.map(item => cookingMealKey(item) === selected
+          ? { ...item, meal: { ...item.meal, recipe }, progress } : item) ?? null);
+      }}
+      close={() => { setSelected(null); setError(""); }} />}
     {schedule && <ScheduleDialog {...schedule} dates={futureDates} candidates={unscheduled} busy={busy} error={error}
       submit={(item, date, moment) => void change(item, { action: "plan", date, moment })} close={() => { setSchedule(null); setError(""); }} />}
   </section>;
