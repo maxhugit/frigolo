@@ -27,6 +27,8 @@ npm run check
 
 Dans la fiche plein écran, coche les étapes au fil de la préparation. **Aide** ouvre un fil pour poser des questions, signaler un ingrédient manquant et appliquer une adaptation au repas en cours. **Recette en direct** propose un plat à partir des ingrédients disponibles et l’ajoute au créneau choisi pour aujourd’hui après confirmation. **Batch cooking** permet de préparer plusieurs plats ensemble avec les ingrédients communs, les prochaines étapes et un minuteur par plat.
 
+Sur téléphone et tablette compatibles, Frigolo garde l’écran allumé pendant la préparation d’une recette, une séance de batch cooking ou la consultation de la liste de courses. La veille reprend quand tu quittes la vue ou passes dans une autre application.
+
 La semaine choisie est conservée au changement d’onglet. Le pied de page affiche la version, le journal des mises à jour et l’état de la connexion Auchan. L’administration permet de consulter les habitudes d’achat et de gérer la base des équivalences apprises après confirmation des achats.
 
 ## Docker sur Unraid

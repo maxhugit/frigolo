@@ -8,6 +8,7 @@ import { BatchCooking } from "./batch-cooking";
 import { CookingMealImage, CookingSteps } from "./cooking-recipe";
 import { RecipeDetails } from "./recipe-details";
 import { RecipePersonalization } from "./recipe-personalization";
+import { useScreenWakeLock } from "./use-screen-wake-lock";
 
 const momentIcons = { Matin: Coffee, Midi: Sun, Goûter: Cookie, Soir: Moon };
 const utc = (date: string) => new Date(date + "T00:00:00Z");
@@ -26,6 +27,7 @@ function RecipeScreen({ item, close, change, applyRecipe, busy, error }: {
   const steps = item.meal.recipe.steps ?? [];
   const done = item.progress.status === "done";
   useEffect(() => { dialog.current?.showModal(); }, []);
+  useScreenWakeLock(!done);
 
   function dismiss() {
     dialog.current?.close();

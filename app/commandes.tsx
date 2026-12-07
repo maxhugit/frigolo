@@ -14,6 +14,7 @@ import { packContentsLabel, packFormat, withOfferPresentation } from "@/lib/pack
 
 import { BasketRow } from "./basket-row";
 import { RecipeDetails } from "./recipe-details";
+import { useScreenWakeLock } from "./use-screen-wake-lock";
 
 type Action = "purchase" | "prepare" | "suggest" | "send" | "edit" | "verify" | "review" | "apply_review" | "reopen" | "clear_cart" | "cancel" | "postpone";
 type ReturnStep = "order" | "shopping";
@@ -373,6 +374,8 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
   const scroll = useRef<HTMLDivElement>(null);
   const running = useRef(false);
   const selected = orders.find(item => item.id === selectedId);
+  const stage = selected?.archive ? 4 : selected?.purchase ? 3 : selected?.auchanSentAt || selected?.transferPending ? 2 : selected?.shoppingPlan ? 1 : 0;
+  useScreenWakeLock(Boolean(!loading && selected && (stage === 1 || shopping)), scroll);
   const selectedClosure = selected && basketClosure(selected.week, currentWeek,
     orders.some(order => order.week === selected.week && Boolean(order.purchase)));
 
@@ -760,7 +763,6 @@ export function Commandes({ week, currentWeek, sessionVersion, basketChanges, dr
   const issues = groceries.filter(line => !!lineOfferIssue(line, selected.offerChecks?.[line.key])).length;
   const showIssues = issuesOnly && issues > 0;
   const issuesLabel = showIssues ? "Afficher toute la liste" : count(issues, "équivalent à résoudre", "équivalents à résoudre");
-  const stage = selected.archive ? 4 : selected.purchase ? 3 : selected.auchanSentAt || selected.transferPending ? 2 : plan ? 1 : 0;
   const editDraft = stage === 0 && !selectedClosure;
   const price = estimate(selected);
 

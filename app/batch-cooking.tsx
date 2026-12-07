@@ -8,6 +8,7 @@ import { cookingDateLabel, cookingDayName, cookingMealKey, type CookingChange, t
 import { ingredientKey, ingredientsFor, moments, quantity, recipeCooking, shiftWeek } from "@/lib/domain";
 import { CookingMealImage, CookingSteps } from "./cooking-recipe";
 import { RecipeDetails } from "./recipe-details";
+import { useScreenWakeLock } from "./use-screen-wake-lock";
 
 const sessionKey = "frigolo-batch-cooking";
 const batchSession = z.object({ selection: z.array(z.string()), timers: z.record(z.string(), z.number().finite()) });
@@ -172,6 +173,7 @@ export function BatchCooking({ meals, today, busy, error, close, change }: {
   const ticking = running && timed.length > expired.length;
 
   useEffect(() => { dialog.current?.showModal(); }, []);
+  useScreenWakeLock(running && done < selected.length);
   useEffect(() => {
     try { sessionStorage.setItem(sessionKey, JSON.stringify(session)); } catch {}
   }, [session]);

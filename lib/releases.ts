@@ -1,5 +1,10 @@
 export const releases = [
   {
+    version: "0.3.23",
+    date: "7 décembre 2026",
+    changes: ["L’écran reste allumé pendant une recette en préparation, une séance de batch cooking ou la consultation de la liste de courses sur les appareils compatibles."],
+  },
+  {
     version: "0.3.22",
     date: "7 décembre 2026",
     changes: ["Aide dans la recette à cuisiner pour poser des questions, signaler un ingrédient manquant et adapter le repas en cours.",
