@@ -107,7 +107,7 @@ function ScheduleDialog({ item, date, moment, dates, candidates, close, submit, 
   </dialog>;
 }
 
-export function CookingPlanner({ onChange }: { onChange: () => void }) {
+export function CookingPlanner({ onChange, defaultPortions }: { onChange: () => void; defaultPortions: number }) {
   const [today, setToday] = useState(dateInParis);
   const [meals, setMeals] = useState<CookingMeal[] | null>(null);
   const [history, setHistory] = useState(0);
@@ -308,7 +308,7 @@ export function CookingPlanner({ onChange }: { onChange: () => void }) {
           : <p className="muted">Aucun repas à planifier.</p>}
       </section>
     </>}
-    {directId && <RecipePersonalization directId={directId} portions={4} onClose={() => setDirectId(null)}
+    {directId && <RecipePersonalization directId={directId} portions={defaultPortions} onClose={() => setDirectId(null)}
       onSaved={item => {
         mutation.current++;
         setMeals(items => [item, ...(items ?? []).filter(entry => cookingMealKey(entry) !== cookingMealKey(item))]);

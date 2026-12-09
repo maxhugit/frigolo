@@ -29,7 +29,7 @@ Dans la fiche plein écran, coche les étapes au fil de la préparation. **Aide*
 
 Sur téléphone et tablette compatibles, Frigolo garde l’écran allumé pendant la préparation d’une recette, une séance de batch cooking ou la consultation de la liste de courses. La veille reprend quand tu quittes la vue ou passes dans une autre application.
 
-La semaine choisie est conservée au changement d’onglet. Le pied de page affiche la version, le journal des mises à jour et l’état de la connexion Auchan. L’administration permet de consulter les habitudes d’achat et de gérer la base des équivalences apprises après confirmation des achats.
+La semaine choisie est conservée au changement d’onglet. Le pied de page affiche la version, le journal des mises à jour et l’état de la connexion Auchan. Dans **Administration → Paramètres**, choisis le nombre de personnes proposé à l’ajout d’un menu et dans **Recette en direct**. L’administration permet aussi de consulter les habitudes d’achat et de gérer les équivalences apprises après confirmation des achats.
 
 ## Docker sur Unraid
 
@@ -45,6 +45,8 @@ Configure `AUCHAN_SELLER_ID` avec l’identifiant du vendeur Auchan pour la livr
 
 Le volume privé `frigolo-auchan` conserve le profil de connexion et le cookie. Crée un fichier `credentials.json` dans ce volume, avec les champs JSON `email` et `password`. Donne-lui le mode `0600` et l’utilisateur du conteneur comme propriétaire. `AUCHAN_CREDENTIALS_FILE` désigne ce fichier et `AUCHAN_SESSION_DIR` désigne le volume. Les identifiants restent sur Unraid.
 
+Tu peux aussi gérer la connexion dans **Administration → Enseignes → Auchan**. Après avoir enregistré les identifiants, lance une recherche dans **Produits** pour ouvrir une session avec le compte renseigné. La configuration enregistrée dans l’administration prend la priorité sur les fichiers historiques du serveur. Supprimer la connexion dans Frigolo désactive également ces fichiers pour l’application.
+
 À la première recherche ou quand la session expire, Chromium ouvre la page de connexion officielle Auchan. Après connexion, Frigolo vérifie les offres du magasin avant d’enregistrer la session. Si Auchan exige un code, Frigolo affiche une fenêtre de vérification et reprend la recherche une fois la session enregistrée. Le code est transmis au navigateur côté serveur pour la connexion en cours. Pour réutiliser une session autorisée existante, monte un fichier privé contenant son en-tête Cookie et configure `AUCHAN_SEED_COOKIE_FILE`.
 
 ### Catalogue Carrefour
@@ -58,6 +60,8 @@ Frigolo utilise la recherche en lecture seule de [Carrefour Agent Connect](https
 - `CARREFOUR_MCP_TOKEN_FILE` · Chemin vers un secret monté en lecture seule, si Carrefour fournit un jeton Bearer pour cet accès.
 
 Le magasin et le service doivent correspondre à la zone de livraison ou au Drive sélectionné. Les favoris sont rapprochés par EAN pour les produits Carrefour, et par nom et format pour les anciens favoris. Sans accès configuré, les résultats du catalogue de démonstration sont identifiés comme tels. La validation du panier reste locale.
+
+Tu peux renseigner ces mêmes paramètres dans **Administration → Enseignes → Carrefour**. Quand Auchan et Carrefour sont configurés, choisis le catalogue de l’onglet **Produits** dans cette rubrique. Les secrets saisis dans l’administration sont stockés sur Unraid dans des fichiers privés sous `FRIGOLO_DATA_DIR/enseignes`. Ils ne sont jamais renvoyés au navigateur. Les sauvegardes de ce répertoire doivent rester privées.
 
 ### Génération des menus avec Codex
 

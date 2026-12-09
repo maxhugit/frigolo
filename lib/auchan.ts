@@ -5,6 +5,7 @@ import { compareProducts, productSortValue, type AuchanVerification, type Produc
 import { startAuchanLogin } from "./auchan-session";
 import { auchanProductPath, type Product } from "./domain";
 import { readPackContents } from "./pack-contents";
+import { auchanCredentialsFile, readAuchanSettings } from "./retailer-settings";
 
 const origin = "https://www.auchan.fr";
 export const maxAuchanPage = 1000;
@@ -15,7 +16,15 @@ export function auchanConfig() {
     AUCHAN_CREDENTIALS_FILE: credentialsFile, AUCHAN_STORE_NAME: store } = process.env;
   if (!sellerId) return null;
   if (!uuid.test(sellerId) || !sessionDir) throw Error("Configuration Auchan incomplète.");
+  const saved = readAuchanSettings();
+  if (saved && "disabled" in saved) return null;
+  if (saved) return { sellerId, sessionDir: managedAuchanSessionDir(sessionDir), seedFile: undefined,
+    credentialsFile: auchanCredentialsFile(), store: store?.trim() || "Auchan Épagny" };
   return { sellerId, sessionDir, seedFile, credentialsFile, store: store?.trim() || "Auchan Épagny" };
+}
+
+export function managedAuchanSessionDir(sessionDir: string) {
+  return join(sessionDir, "administration");
 }
 
 type Config = NonNullable<ReturnType<typeof auchanConfig>>;
@@ -214,7 +223,7 @@ async function authenticated(cookie: string, verifyNow = false) {
 
 async function renew(config: Config) {
   if (!config.credentialsFile) throw new AuchanSessionError();
-  const result = await startAuchanLogin();
+  const result = await startAuchanLogin(config);
   if (typeof result === "object") throw new AuchanVerificationError(result);
   if (result === "store_mismatch") throw new AuchanSessionError("Auchan est connecté, mais la livraison depuis le magasin configuré n’a pas été confirmée.");
   if (result !== "connected") throw new AuchanSessionError();

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { db } from "@/lib/database";
 import { basketSchema, productIdentity, productSchema } from "@/lib/domain";
-import { setHabitualProducts, useHabitualProducts } from "@/lib/application-settings";
+import { defaultMenuPortions, menuPortions, setDefaultMenuPortions, setHabitualProducts, useHabitualProducts } from "@/lib/application-settings";
 
 export const runtime = "nodejs";
 const headers = { "Cache-Control": "no-store" };
@@ -11,7 +11,11 @@ function isoDate(date: Date) {
   return `${parts.year}-${parts.month}-${parts.day}`;
 }
 const purge = z.object({ since: z.iso.date().nullable(), expected: z.number().int().min(1), confirmed: z.literal(true) });
-const settings = z.object({ habitualProducts: z.boolean() });
+const settings = z.union([z.strictObject({ habitualProducts: z.boolean() }), z.strictObject({ defaultPortions: menuPortions })]);
+
+function preferences() {
+  return { habitualProducts: useHabitualProducts(), defaultPortions: defaultMenuPortions() };
+}
 
 function knowledgeRows() {
   return db().prepare("SELECT rowid, ingredient_key, observed_at, content FROM ingredient_preferences ORDER BY observed_at DESC").all();
@@ -68,7 +72,7 @@ function statistics(weeks: number | null) {
 export function GET(request: Request) {
   const period = new URL(request.url).searchParams.get("period");
   const weeks = period === "4" ? 4 : period === "all" ? null : 12;
-  return Response.json({ knowledge: knowledge(), statistics: statistics(weeks), habitualProducts: useHabitualProducts() }, { headers });
+  return Response.json({ knowledge: knowledge(), statistics: statistics(weeks), ...preferences() }, { headers });
 }
 
 function error(message: string, status = 400) {
@@ -87,8 +91,9 @@ async function body(request: Request) {
 export async function PUT(request: Request) {
   const parsed = settings.safeParse(await body(request));
   if (!parsed.success) return error("Paramètre invalide.");
-  setHabitualProducts(parsed.data.habitualProducts);
-  return Response.json(parsed.data, { headers });
+  if ("habitualProducts" in parsed.data) setHabitualProducts(parsed.data.habitualProducts);
+  else setDefaultMenuPortions(parsed.data.defaultPortions);
+  return Response.json(preferences(), { headers });
 }
 
 export async function DELETE(request: Request) {

@@ -19,7 +19,6 @@ import { releases } from "@/lib/releases";
 import { themeStorageKey } from "@/lib/theme";
 import { sameRecipe } from "@/lib/recipe-personalization";
 type RecipeDetail = Pick<Meal, "moment" | "portions"> & { recipe: Suggestion; week: string };
-const defaultPortions = 4;
 const mealDraftKey = "frigolo-meal-draft";
 const mealDraftSchema = z.object({ week: mondaySchema, meal: mealSchema, editing: z.boolean().optional() });
 const lowCalorieLabel = `Léger (≤ ${lowCalorieLimit} kcal par portion)`;
@@ -84,8 +83,8 @@ function BasketPanel({ basket, week, pending, images, editMeal, editProduct, rem
   </>;
 }
 
-export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
-  thisWeek: string; initialWeek: string; initialTab: FrigoloTab; release: string;
+export function Frigolo({ thisWeek, initialWeek, initialTab, release, defaultPortions }: {
+  thisWeek: string; initialWeek: string; initialTab: FrigoloTab; release: string; defaultPortions: number;
 }) {
   const [week, setWeek] = useState(initialWeek);
   const [currentWeek, setCurrentWeek] = useState(thisWeek);
@@ -804,7 +803,7 @@ export function Frigolo({ thisWeek, initialWeek, initialTab, release }: {
           initialOrderId={lastOrder.current?.week === week ? lastOrder.current.id : ""}
           onSelection={handleOrderSelection} onWeekSelect={selectOrderWeek} basketTarget={basketTarget} onBasketTargetHandled={clearBasketTarget}
           onBasket={handleOrderBasket} onCook={openCooking} onLogin={handleOrderLogin} onVerification={handleOrderVerification} />}
-        {page === "À cuisiner" && <CookingPlanner onChange={refreshBasketAfterCooking} />}
+        {page === "À cuisiner" && <CookingPlanner onChange={refreshBasketAfterCooking} defaultPortions={defaultPortions} />}
       </section>
       </div>
     </main>

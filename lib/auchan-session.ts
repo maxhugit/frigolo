@@ -17,12 +17,22 @@ type Flow = {
 let current: Flow | undefined;
 let nextAttempt = 0;
 
-export function startAuchanLogin(): Promise<Outcome> {
+export function auchanLoginInProgress() {
+  return Boolean(current);
+}
+
+export function resetAuchanLoginDelay() {
+  nextAttempt = 0;
+}
+
+export function startAuchanLogin(config: { sessionDir: string; credentialsFile?: string; seedFile?: string }): Promise<Outcome> {
   if (current) return current.challenge ? Promise.resolve(current.challenge) : current.first;
   if (Date.now() < nextAttempt) return Promise.resolve("failed");
   nextAttempt = Date.now() + 15 * 60_000;
   const child = spawn(process.execPath, [join(process.cwd(), "scripts/auchan-login.mjs"), "--interactive"], {
     detached: true,
+    env: { ...process.env, AUCHAN_SESSION_DIR: config.sessionDir, AUCHAN_CREDENTIALS_FILE: config.credentialsFile,
+      AUCHAN_SEED_COOKIE_FILE: config.seedFile },
   });
   const first = Promise.withResolvers<Outcome>();
   const flow: Flow = { child, id: randomUUID(), first: first.promise, notify: first.resolve };

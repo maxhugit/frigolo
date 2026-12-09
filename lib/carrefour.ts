@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import type { ProductListing } from "./catalogue";
+import { readCarrefourSettings } from "./retailer-settings";
 
 const articleSchema = z.object({
   gtin: z.string().regex(/^\d{8,14}$/),
@@ -24,6 +25,13 @@ const protocol = "2025-03-26";
 
 export function carrefourConfig() {
   const { CARREFOUR_MCP_URL, CARREFOUR_FACILITY_SERVICE_ID, CARREFOUR_SERVICE_TYPE, CARREFOUR_STORE_NAME, CARREFOUR_MCP_TOKEN_FILE } = process.env;
+  const saved = readCarrefourSettings();
+  if (saved && "disabled" in saved) return null;
+  if (saved) {
+    const installedUrl = CARREFOUR_MCP_URL ? URL.parse(CARREFOUR_MCP_URL)?.href : undefined;
+    return { ...saved, url: new URL(saved.url),
+      tokenFile: saved.url === installedUrl ? CARREFOUR_MCP_TOKEN_FILE : undefined };
+  }
   if (!CARREFOUR_MCP_URL && !CARREFOUR_FACILITY_SERVICE_ID) return null;
   try {
     const url = new URL(CARREFOUR_MCP_URL ?? "");
@@ -35,7 +43,7 @@ export function carrefourConfig() {
     }
     return {
       url, facilityId: CARREFOUR_FACILITY_SERVICE_ID, serviceType: CARREFOUR_SERVICE_TYPE,
-      storeName: CARREFOUR_STORE_NAME.trim(), tokenFile: CARREFOUR_MCP_TOKEN_FILE,
+      storeName: CARREFOUR_STORE_NAME.trim(), tokenFile: CARREFOUR_MCP_TOKEN_FILE, token: undefined,
     };
   } catch {
     throw Error("Configuration Carrefour incomplète.");
@@ -82,7 +90,8 @@ export function parseCarrefourProducts(response: unknown): ProductListing[] {
 
 export async function searchCarrefour(config: NonNullable<ReturnType<typeof carrefourConfig>>, keyword: string) {
   const headers = new Headers({ "Content-Type": "application/json", Accept: "application/json, text/event-stream" });
-  if (config.tokenFile) {
+  if (config.token) headers.set("Authorization", "Bearer " + config.token);
+  else if (config.tokenFile) {
     const token = (await readFile(config.tokenFile, "utf8")).trim();
     if (!token) throw Error("Identifiant Carrefour manquant.");
     headers.set("Authorization", "Bearer " + token);

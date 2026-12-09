@@ -387,6 +387,14 @@ dialog::backdrop{background:var(--scrim)}
 .admin-cleanup>.button{justify-self:start}
 .admin-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .admin-metrics strong{font-size:1.28rem}
+.admin-portions label,.admin-enseigne label{display:grid;gap:6px;min-width:0}
+.admin-portions input{width:7rem}
+.admin-portions .button{justify-self:start}
+.admin-enseigne-heading,.admin-enseigne-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.admin-enseigne-heading{justify-content:space-between}
+.admin-enseigne-actions p{width:100%}
+.admin-enseigne-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:10px}
+.admin-enseigne input,.admin-enseigne select{width:100%;min-width:0}
 @media(max-width:540px){
   .admin-layout{grid-template-columns:90px minmax(0,1fr)}
   .admin-nav{padding:6px}

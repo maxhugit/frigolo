@@ -3,6 +3,7 @@ import { auchanConfig, AuchanSessionError, AuchanVerificationError, maxAuchanPag
 import { submitAuchanCode } from "@/lib/auchan-session";
 import { carrefourConfig, searchCarrefour } from "@/lib/carrefour";
 import { productSorts, type ProductSort } from "@/lib/catalogue";
+import { catalogueEnseigne } from "@/lib/application-settings";
 
 export const runtime = "nodejs";
 const headers = { "Cache-Control": "no-store" };
@@ -15,8 +16,9 @@ export async function GET(request: Request) {
   if (!Object.hasOwn(productSorts, sort)) return Response.json({ error: "Tri invalide." }, { status: 400, headers });
   let merchant = "Carrefour";
   try {
-    if (process.env.AUCHAN_SELLER_ID) merchant = "Auchan";
-    const auchan = auchanConfig();
+    const preferredCarrefour = catalogueEnseigne() === "carrefour" ? carrefourConfig() : null;
+    if (!preferredCarrefour && process.env.AUCHAN_SELLER_ID) merchant = "Auchan";
+    const auchan = preferredCarrefour ? null : auchanConfig();
     if (auchan) {
       const page = Number(params.get("page") ?? 1);
       if (!Number.isInteger(page) || page < 1 || page > maxAuchanPage) {
@@ -28,7 +30,8 @@ export async function GET(request: Request) {
         source: "auchan", store: auchan.store, service: "LAD", ...result,
       }, { headers });
     }
-    const config = carrefourConfig();
+    merchant = "Carrefour";
+    const config = preferredCarrefour ?? carrefourConfig();
     if (!config) return Response.json({ source: "demo", products: [] }, { headers });
     return Response.json({
       source: "carrefour", store: config.storeName, service: config.serviceType,
@@ -39,7 +42,7 @@ export async function GET(request: Request) {
       return Response.json(error.verification, { status: 409, headers });
     }
     const message = error instanceof AuchanSessionError
-      ? error.message || "Impossible de reconnecter Auchan. Vérifie les identifiants enregistrés sur Unraid."
+      ? error.message || "Impossible de reconnecter Auchan. Vérifie les identifiants dans Administration › Enseignes."
       : `Le catalogue ${merchant} est indisponible.`;
     return Response.json({ error: message }, { status: 503, headers });
   }

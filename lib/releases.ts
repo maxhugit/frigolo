@@ -1,5 +1,11 @@
 export const releases = [
   {
+    version: "0.3.24",
+    date: "9 décembre 2026",
+    changes: ["Nombre de personnes par défaut pour les nouveaux menus et les recettes en direct.",
+      "Rubrique Enseignes dans l’administration pour gérer les connexions Auchan et Carrefour."],
+  },
+  {
     version: "0.3.23",
     date: "7 décembre 2026",
     changes: ["L’écran reste allumé pendant une recette en préparation, une séance de batch cooking ou la consultation de la liste de courses sur les appareils compatibles."],
